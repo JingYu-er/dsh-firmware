@@ -108,6 +108,14 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - 共享入口 `firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 已按工程自动分派 STM32/ESP32；`esp32_debug_run` 尚未实现，不声明 `firmware_debug_run` 支持 ESP32。`esp32_debug_watch` 是独立只读观察工具，**不是** STM32 硬件 watch 的共享等价物。
 - 离线测试用真正可执行路径解析和受控假进程覆盖全链路；真实 OpenOCD 无对应探针时的失败诊断可复现。**没有用本机 COM6（CH340 串口）冒充 JTAG 探针**，真实 attach/halt/continue/寄存器/内存/断线恢复尚未实机验收。
 
+### 调试台面板（未发布开发改动）
+
+- 调试台以 `GET /dsh-stm32/api/console/provider?projectDir=…` 识别工程，只有根 CMake 明确是 ESP-IDF 工程才切到 ESP32；识别完成前显示等待状态，不向 ESP32 请求 STM32 的监视或 SVD 外设树接口。STM32 仍走原路由。
+- ESP32 调试页沿用同一面板：构建、调试、烧录；调试使用 `debug/session` / `debug/eval` / `debug/touch` / `debug/stop` 的 ESP32 适配层，提供 OpenOCD + GDB、变量/局部量、调用栈、断点条件/命中次数、通用寄存器（含 Xtensa `a0`/`sp`/`pc`）、值监视和硬件观察点。无断点启动并对准入口时使用 `monitor reset halt` → `tbreak app_main` → `continue`。
+- ESP32 烧录必须在侧栏显式填写串口，留空时烧录按钮禁用、后端也拒绝；波特率默认 460800。OpenOCD 板级配置（例如 `board/esp32s3-builtin.cfg`）按工程保存在本机，只传给 ESP32 调试会话；留空时仍由引擎读取工程 `openocd.cfg` 或报告缺失，不自动猜板型。
+- ESP32 画布的变量监视尚未接入：顶部显示“变量不可用”，变量专用动作直接拒绝且不会启动 STM32 Monitor。串口/蓝牙/WiFi/RTT 通道与本地注入、运算、曲线仍可使用；同时含变量读取和通道的混合流程会明确提示跳过变量读取，仅启动通道数据源。
+- 验证边界：新增调试台适配后端测试与前端静态回归，并用静态浏览器桩注入 ESP32 provider/假 OpenOCD-GDB 响应，检查无 STM32 监视/外设树请求、构建调试面板、通用寄存器、值监视以及混合流程只启动串口通道。**没有真实 ESP32 JTAG 探针的实机面板验收**；构建按钮和烧录按钮也没有在面板中做真实 ESP-IDF 烧录验证。
+
 ## 观测与崩溃分析（未发布开发改动）
 
 - `esp32_crash_decode` 接受日志文本或文件，解析 Xtensa/RISC-V panic（PC/MEPC/MTVAL/MCAUSE/寄存器/Backtrace）、abort/assert、任务看门狗、栈溢出/金丝雀、`ELF file SHA256:` 等；ANSI/空行/普通日志不误判成崩溃。给定真实 ELF（或工程唯一 ELF）时，用官方 addr2line（首选）或 gdb 只读解析地址到函数/源码行并保留内联层；无 ELF/多 ELF/缺工具均明确 `unresolved` 原因，不对 32 位地址做 Thumb 清位。已用 IDF 自带真实 `test.elf` 验证符号化。

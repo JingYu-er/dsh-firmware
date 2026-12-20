@@ -243,9 +243,9 @@ test("handleWebApi：探测与安装计划的入参校验在动手之前", async
   assert.match(String(badPkg.body.error), /不能以 - 开头/u);
 });
 
-  test("WEB_API_PATHS：一百一十二条路由都在前缀下，且没有重复", () => {
-    assert.equal(WEB_API_PATHS.length, 112);
-    assert.equal(new Set(WEB_API_PATHS).size, 112);
+test("WEB_API_PATHS：一百一十三条路由都在前缀下，且没有重复", () => {
+assert.equal(WEB_API_PATHS.length, 113);
+assert.equal(new Set(WEB_API_PATHS).size, 113);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/probe-select"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/schematic/review"), true);
   assert.equal(WEB_API_PATHS.includes("/dsh-stm32/api/debug/session"), true);

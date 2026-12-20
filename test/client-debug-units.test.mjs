@@ -1499,7 +1499,7 @@ test("断点调试面板：工具条、断点、变量、堆栈与监视（S375�
 
 test("主/副后端可选、clangd 缺失可一键安装（M2/M6）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes('callApi("GET", "debug/backends")'), "调试页要拉后端列表");
+  assert.ok(client.includes('callApi("GET", "debug/backends?projectDir="'), "调试页按工程拉后端列表，ESP32 才能跳过 STM32 后端选择");
   assert.ok(client.includes('callApi("POST", "debug/backend"'), "选后端要能保存");
   assert.ok(!client.includes('callApi("POST", "lsp/install"'), "调试页不再显示 clangd 安装（随工具链装）");
   /* S391：这个接口只收 POST；工程仍要随请求带上。 */
@@ -2002,7 +2002,8 @@ test("S409：没开会话时点行号槽先记本地断点，开会话后自动�
 test("S410：没有断点时，开始调试默认复位跑到 main", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("const runToMain = async () => {"), "要有从 main 开始的逻辑");
-  assert.ok(client.includes('gdb(["monitor reset halt", "tbreak main", "continue"])'), "复位后用临时断点停在 main");
+  assert.ok(client.includes('const entrySymbol = isEsp32 ? "app_main" : "main";'), "入口符号按平台选择 main / app_main");
+  assert.ok(client.includes('gdb(["monitor reset halt", "tbreak " + entrySymbol, "continue"])'), "复位后用临时断点停在平台入口");
   assert.ok(client.includes("const hadPending = pendingRef.current.length > 0;"), "先看有没有待应用断点");
   assert.ok(client.includes('window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "start" } }))'), "构建卡片里的调试按钮必须走 start 事件");
   const startIndex = client.indexOf('if (cmd === "start")');
@@ -2013,7 +2014,7 @@ test("S410：没有断点时，开始调试默认复位跑到 main", () => {
     startBlock.indexOf("void runToMain();") < startBlock.indexOf("void refreshScopes();"),
     "要先跑到 main 再刷新全局量；刷新 80 个 print 排在前面会把停在 Reset_Handler 的时间拖长",
   );
-  assert.ok(client.includes('"已停在 main · "'), "状态行要说明停在 main");
+  assert.ok(client.includes('"已停在 " + entrySymbol + " · "'), "状态行要说明停在哪个入口");
 });
 
 test("工程根下的固件目录：调试页按 /files 解析出的 rootDir 取相对路径", () => {
@@ -2022,7 +2023,7 @@ test("工程根下的固件目录：调试页按 /files 解析出的 rootDir 取
   assert.ok(client.includes('setRootDir(res.value.projectDir)'), "从 /files 的 projectDir 字段取程序目录");
   assert.ok(client.includes("rootDir: rootDir,"), "useFiles 要把 rootDir 暴露出去");
   assert.ok(
-    client.includes('e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })'),
+    client.includes('e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir), provider: consoleProvider })'),
     "调试页用程序目录，停止位置才能相对 Core/Src/main.c 而不是 program/Core/Src/main.c",
   );
 });
@@ -2227,7 +2228,7 @@ test("S415：调试栏按 VS Code 排：会话头、变量/监视/堆栈/断点�
   assert.ok(client.includes("const displayVarValue = (raw) =>"), "char 数组按 C 字符串显示");
   assert.ok(client.includes("const nul = quoted[1].search"), "char 数组在 NUL 处截断");
   assert.ok(client.includes('callApi("POST", "debug/touch"'), "调试页会心跳续租");
-  assert.ok(client.includes('path === "flash"') && client.includes('await callApi("POST", "debug/stop", {});'), "烧录前自动收调试");
+  assert.ok(client.includes('path === "flash"') && client.includes('await callApi("POST", "debug/stop", { projectDir: projectDir });'), "烧录前自动收当前工程的调试会话");
   assert.ok(!client.includes("三个动作都记进时间线") && !client.includes("已按芯片裁剪"), "两个小字已删除");
   assert.ok(client.includes("setBpAdding(false)"), "添加断点后收起输入行");
   assert.ok(client.includes("onContextMenu"), "断点行支持右键菜单");
@@ -2260,7 +2261,7 @@ test("S424：画布是独立的左侧活动视图，流程画布、节点库、�
   assert.ok(client.includes("function evaluateFlow(flow, samples, image)"), "有流程求值器");
   assert.ok(client.includes("function FlowNodeCard(props)"), "有流程节点组件");
   assert.ok(client.includes("function FlowInspector(props)"), "有节点属性面板");
-  assert.ok(client.includes("function flowValidate(flow, image)"), "有运行前流程校验");
+  assert.ok(client.includes("function flowValidate(flow, image, options)"), "有运行前流程校验，并支持 ESP32 未接入变量监视时的通道降级");
   assert.ok(client.includes('callApi("GET", "monitor/symbols?projectDir="'), "解析 ELF 变量表");
   assert.ok(client.includes('callApi("GET", "monitor/state"'), "增量拉取采样");
   assert.ok(client.includes('callApi("POST", "monitor/start"'), "开始采集走真实后端");

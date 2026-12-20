@@ -1,0 +1,63 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+
+function grab(name) {
+  const start = client.indexOf("function " + name + "(");
+  assert.ok(start >= 0, name + " 必须在 client.js 里");
+  const end = client.indexOf("\n}\n", start);
+  assert.ok(end > start, name + " 必须有完整的函数体");
+  return client.slice(start, end + 2);
+}
+
+test("ESP32 调试台前端：按工程 provider 切换，不向 ESP32 请求 STM32 变量表与外设树", () => {
+  assert.match(client, /function useConsoleProvider\(projectDir\)/u);
+  assert.ok(client.includes('callApi("GET", "console/provider?projectDir="'));
+  assert.ok(client.includes("const consoleProvider = useConsoleProvider(projectDir);"));
+  assert.ok(client.includes("function Esp32ProjectCard("));
+  assert.ok(client.includes("isEsp32 ? null : e(\n          TreeSection,"));
+  assert.ok(client.includes('const openocdConfigKey = "dsh-stm32:esp32-openocd-config:" + projectDir;'));
+  assert.ok(client.includes('const portKey = "dsh-stm32:esp32-flash-port:" + projectDir;'));
+});
+
+test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录串口传给后端", () => {
+  assert.ok(client.includes("const payload = path === \"flash\" && isEsp32"));
+  assert.ok(client.includes("Object.assign({}, body, { port: port.trim(), baud: Number(baud) > 0 ? Number(baud) : 460800 })"));
+  assert.ok(client.includes('if (isEsp32 && openocdConfig.trim() !== "") sessionBody.openocdConfig = openocdConfig.trim();'));
+  assert.ok(client.includes("先填写 ESP32 烧录串口"));
+  assert.ok(client.includes("ESP32 烧录不会自动选 COM 口"));
+});
+
+test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不保留 ARM 专用过滤", () => {
+  const parse = new Function(grab("parseRegisterList") + "; return parseRegisterList;")();
+  const rows = parse([
+    "a0             0x3fc90000          0x3fc90000",
+    "a1             0x3fc90010          0x3fc90010",
+    "sp             0x3fc90020          0x3fc90020",
+    "pc             0x42000042          0x42000042 <app_main+12>",
+    "xPSR           0x21000000          553648128",
+  ].join("\n"));
+  assert.deepEqual(rows, [
+    { name: "a0", value: "0x3fc90000" },
+    { name: "a1", value: "0x3fc90010" },
+    { name: "sp", value: "0x3fc90020" },
+    { name: "pc", value: "0x42000042" },
+    { name: "xPSR", value: "0x21000000" },
+  ]);
+  assert.ok(client.includes("覆盖 ARM 的 r0/sp/xPSR 与 Xtensa/RISC-V 的 a0/ra/pc 等"));
+  assert.equal(client.includes("ARM 目标才有 xPSR"), false);
+});
+
+test("ESP32 画布：变量监视明确降级，但混合流程仍启动其中的通道数据源", () => {
+  assert.ok(client.includes("function flowValidate(flow, image, options)"));
+  assert.ok(client.includes("allowUnresolvedVariables: monitor.unsupportedReason !== \"\""));
+  assert.ok(client.includes("const monitorUnavailable = monitor.unsupportedReason !== \"\";"));
+  assert.ok(client.includes("if (monitorUnavailable && !hasSources)"));
+  assert.ok(client.includes("if (variables.length > 0 && !monitorUnavailable)"));
+  assert.ok(client.includes("已跳过变量读取，仅采集通道数据"));
+  assert.ok(client.includes("monitor.unsupportedReason !== \"\" ? \"变量不可用\""));
+  assert.equal(client.split("setError(unsupportedReason);").length - 1, 2, "只有显式 startWith/action 才提示变量不可用，符号加载 effect 不再常驻红色错误");
+  assert.ok(client.includes("if (unsupportedReason !== \"\") {\n          setError(unsupportedReason);"), "直接调用 startWith 仍应拒绝且提示 ESP32 变量不可用");
+});

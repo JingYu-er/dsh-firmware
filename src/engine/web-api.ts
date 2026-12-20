@@ -30,6 +30,7 @@ import { buildTargets, probeAll, type ProbeResult } from "./probe.js";
 import { planOrInstallMsys2, type Msys2InstallResult } from "./msys2-install.js";
 import {
   EVENT_RING_LIMIT,
+  emitEvent,
   eventSessionKey,
   eventSnapshot,
   subscribeEvents,
@@ -100,6 +101,23 @@ import { handleChatApi, type ChatDeps } from "./chat-api.js";
 import { bleScanStatus, scanBleDevices, startBleScan, stopBleScan } from "./bluetooth-ble.js";
 import { btConnect, btDisconnect, btStatus } from "./bluetooth-ble-client.js";
 import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
+import { esp32DebugEngine } from "./esp32/debug.js";
+import {
+  consoleProviderInfo,
+  esp32PanelBreakpoints,
+  esp32PanelDebugStatus,
+  esp32PanelEval,
+  esp32PanelStart,
+  esp32PanelStop,
+  esp32PanelTouch,
+  esp32PanelWatchAdd,
+  esp32PanelWatchClear,
+  esp32PanelWatchList,
+  esp32PanelWatchRemove,
+  esp32PanelWatchSample,
+  isEsp32ConsoleProject,
+} from "./esp32/debug-console.js";
+import { runEsp32BuildForConsole, runEsp32FlashForConsole } from "../tools/esp32.js";
 
 /** 面板能看到的四类能力（与 stm32_doctor 同一口径）。 */
 export interface WebCapabilities {
@@ -542,6 +560,7 @@ export const STATIC_PATH = WEB_API_PREFIX + "/static";
 export const WEB_API_PATHS: readonly string[] = [
   WEB_API_PREFIX + "/config",
   WEB_API_PREFIX + "/config/save",
+  WEB_API_PREFIX + "/console/provider",
   WEB_API_PREFIX + "/probe",
   WEB_API_PREFIX + "/install/plan",
   WEB_API_PREFIX + "/install/start",
@@ -856,6 +875,7 @@ export async function handleWebApi(input: {
   const monitorCanControl = (): boolean => monitorAccess.canControl(monitorSession);
   const needsBody =
     path !== WEB_API_PREFIX + "/config" &&
+    path !== WEB_API_PREFIX + "/console/provider" &&
     path !== WEB_API_PREFIX + "/install/state" &&
     path !== WEB_API_PREFIX + "/status" &&
     path !== WEB_API_PREFIX + "/debug" &&
@@ -938,6 +958,11 @@ export async function handleWebApi(input: {
   const parsed = needsBody || twoVerb ? parseJsonBody(input.body ?? "") : { ok: true, value: {} as Record<string, unknown>, error: "" };
   if (!parsed.ok) return fail(400, parsed.error);
   const env = envOf(input.deps);
+  const signal = input.deps.signal ?? new AbortController().signal;
+  if (path === WEB_API_PREFIX + "/console/provider") {
+    const projectDir = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
+    return ok({ console: consoleProviderInfo(projectDir) });
+  }
   if (path === WEB_API_PREFIX + "/config") {
     return ok({ snapshot: configSnapshot(env) });
   }
@@ -974,6 +999,8 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/debug") {
     // 调试面板用：当前调试会话、断点与观察点预算、剩余租约。只读，不碰探针。
+    const debugProjectDir = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
+    if (isEsp32ConsoleProject(debugProjectDir)) return ok({ debug: esp32PanelDebugStatus() });
     const report = debugSessions.status();
     if (isForeignDebugSession(requestSession)) {
       // 别的会话在调试：这条会话的面板看不到它的工程与输出，避免跨会话串信息（S91）。
@@ -1144,6 +1171,19 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/watch") {
     // 监视登记表：与 stm32_watch 共用同一份状态；硬件观察点要活动会话。
+    const watchProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(watchProject)) {
+      if (method === "GET") return ok({ watch: esp32PanelWatchList() });
+      const action = typeof parsed.value.action === "string" ? parsed.value.action : "";
+      if (action === "add") return ok({ watch: await esp32PanelWatchAdd(esp32DebugEngine, parsed.value, signal) });
+      if (action === "remove") {
+        const ids = Array.isArray(parsed.value.ids) ? parsed.value.ids.filter((item): item is number => typeof item === "number") : [];
+        return ok({ watch: await esp32PanelWatchRemove(esp32DebugEngine, ids, signal) });
+      }
+      if (action === "clear") return ok({ watch: await esp32PanelWatchClear(esp32DebugEngine, signal) });
+      if (action === "sample") return ok({ watch: await esp32PanelWatchSample(esp32DebugEngine, signal) });
+      return fail(400, "action 必须是 add / remove / clear / sample 之一");
+    }
     if (method === "GET") return ok({ watch: listWatches() });
     const action = typeof parsed.value.action === "string" ? parsed.value.action : "";
     if (action === "add") {
@@ -1213,6 +1253,7 @@ export async function handleWebApi(input: {
     // SVD 外设树：只读资源包里的 JSON，不碰硬件；读寄存器值走 /debug/eval。
     const projectDir = typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
     if (projectDir === "") return fail(400, "缺少 projectDir");
+    if (isEsp32ConsoleProject(projectDir)) return fail(404, "ESP32 当前无 SVD/设备树数据源；CPU 寄存器与内存请使用调试页的寄存器/表达式读取");
     const peripheral = typeof query["peripheral"] === "string" ? query["peripheral"] : "";
     const register = typeof query["register"] === "string" ? query["register"] : "";
     const env = envOf(input.deps);
@@ -1231,6 +1272,16 @@ export async function handleWebApi(input: {
     return ok({ svd: tree });
   }
     if (path === WEB_API_PREFIX + "/debug/backends") {
+    const backendProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : "");
+    if (isEsp32ConsoleProject(backendProject)) {
+      return ok({
+        backends: {
+          list: [{ id: "openocd", label: "OpenOCD + GDB（ESP-IDF）", capabilities: ["debug"], available: true, detail: "由 ESP-IDF 工具链提供；板型或探针配置在开始调试时指定" }],
+          preferred: "openocd",
+          note: "ESP32 固定使用 OpenOCD + GDB MI",
+        },
+      });
+    }
     const prs = await probeRsAvailability();
     const items = BACKEND_DESCRIPTORS.map((item) => ({
       id: item.id,
@@ -1290,6 +1341,8 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/debug/backend") {
     if (method !== "POST") return fail(405, "debug/backend 只接受 POST");
+    const backendProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(backendProject)) return fail(400, "ESP32 固定使用 OpenOCD + GDB，不支持切换 STM32 调试后端");
     const id = String(parsed.value.id ?? "");
     if (id !== "auto" && id !== "openocd" && id !== "probe-rs") return fail(400, "id 必须是 auto / openocd / probe-rs");
     preferredBackend = id;
@@ -1298,6 +1351,24 @@ export async function handleWebApi(input: {
   if (path === WEB_API_PREFIX + "/build") {
     // 人在面板上点构建：不经过模型，但结果按同一种事件写进时间线。
     // cmake 在程序目录里跑，工程根上没有 CMakeLists.txt（S129）。
+    const consoleBuildDir = withProject(typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(consoleBuildDir)) {
+      emitEvent({ source: "user", kind: "esp32_build", status: "start", summary: "面板：ESP32 构建 " + consoleBuildDir, payload: { projectDir: consoleBuildDir } });
+      const outcome = await runEsp32BuildForConsole(input.deps.subprocess, {
+        projectDir: consoleBuildDir,
+        ...(parsed.value.clean === true ? { clean: true } : {}),
+        ...(typeof parsed.value.idfPath === "string" ? { idfPath: parsed.value.idfPath } : {}),
+        ...(typeof parsed.value.timeoutMs === "number" ? { timeoutMs: parsed.value.timeoutMs } : {}),
+      }, signal);
+      const report = outcome.report;
+      const passed = report.ok === true;
+      const diagnostics = report.diagnostics as { errors?: Array<{ file: string; line: number; column: number | null; message: string }> } | undefined;
+      const errors = (diagnostics?.errors ?? []).slice(0, 20).map((item) => item.file + ":" + String(item.line) + (item.column === null ? "" : ":" + String(item.column)) + "  " + item.message);
+      if (!passed && errors.length === 0) errors.push(String(report.error ?? "ESP32 构建失败"));
+      const summary = outcome.message.split("\n")[0] ?? outcome.message;
+      emitEvent({ source: "user", kind: "esp32_build", status: passed ? "ok" : "fail", summary, payload: { result: { ok: passed, projectDir: consoleBuildDir, durationMs: report.durationMs, errors } } });
+      return ok({ build: { ...report, message: outcome.message, errors } });
+    }
     const projectDir = firmwareProject(typeof parsed.value.projectDir === "string"
       ? parsed.value.projectDir
       : "");
@@ -1319,6 +1390,24 @@ export async function handleWebApi(input: {
     return ok({ build: report });
   }
   if (path === WEB_API_PREFIX + "/flash") {
+    const consoleFlashDir = withProject(typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(consoleFlashDir)) {
+      const port = typeof parsed.value.port === "string" ? parsed.value.port.trim() : "";
+      if (port === "") return fail(400, "ESP32 烧录需要显式指定串口，例如 COM6（不会自动选择 COM 口）");
+      emitEvent({ source: "user", kind: "esp32_flash", status: "start", summary: "面板：ESP32 烧录 " + consoleFlashDir + " → " + port, payload: { projectDir: consoleFlashDir, port } });
+      const outcome = await runEsp32FlashForConsole(input.deps.subprocess, {
+        projectDir: consoleFlashDir, port,
+        ...(typeof parsed.value.baud === "number" ? { baud: parsed.value.baud } : {}),
+        ...(typeof parsed.value.idfPath === "string" ? { idfPath: parsed.value.idfPath } : {}),
+        ...(typeof parsed.value.timeoutMs === "number" ? { timeoutMs: parsed.value.timeoutMs } : {}),
+      }, signal);
+      const report = outcome.report;
+      const passed = report.ok === true;
+      const errors = passed ? [] : [String(report.error ?? "ESP32 烧录未确认成功")];
+      const summary = outcome.message.split("\n")[0] ?? outcome.message;
+      emitEvent({ source: "user", kind: "esp32_flash", status: passed ? "ok" : "fail", summary, payload: { result: { ok: passed, projectDir: consoleFlashDir, port, durationMs: report.durationMs, errors } } });
+      return ok({ flash: { ...report, message: outcome.message, errors } });
+    }
     const projectDir = firmwareProject(typeof parsed.value.projectDir === "string"
       ? parsed.value.projectDir
       : "");
@@ -1725,6 +1814,12 @@ export async function handleWebApi(input: {
     const action = typeof parsed.value.action === "string" ? parsed.value.action : "";
     const allowed = ["add", "remove", "list", "condition", "hitcount", "enable", "watch"];
     if (!allowed.includes(action)) return fail(400, "action 必须是 " + allowed.join(" / ") + " 之一");
+    const breakpointProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(breakpointProject)) {
+      const result = await esp32PanelBreakpoints(esp32DebugEngine, parsed.value, signal);
+      if (!result.ok) return fail(409, result.error ?? "ESP32 断点操作失败");
+      return ok({ breakpoints: result.breakpoints });
+    }
     const asId = (): number | null => {
       const raw = parsed.value.id;
       const id = typeof raw === "number" ? raw : Number(raw);
@@ -2110,11 +2205,21 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/debug/touch") {
     // 续租：只重置空闲计时，总时长上限不变（面板轮询不该无限延长一次调试）。
+    const touchProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(touchProject)) {
+      const touched = esp32PanelTouch();
+      if (!touched.ok) return fail(409, touched.error ?? "当前没有 ESP32 调试会话");
+      return ok({ debug: touched.debug });
+    }
     if (!debugSessions.touch()) return fail(409, "当前没有调试会话（先开 stm32_debug_session）");
     return ok({ debug: debugSessions.status() });
   }
   if (path === WEB_API_PREFIX + "/debug/stop") {
     // 人在面板上关会话：释放 gdb/openocd 与探针；没有会话时也返回 200（关闭是幂等的）。
+    const stopProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(stopProject) || (stopProject === "" && esp32DebugEngine.status().owner === "debug-console")) {
+      return ok({ debug: await esp32PanelStop() });
+    }
     const stopped = await debugSessions.stop("面板关闭");
     return ok({ debug: { ...debugSessions.status(), stopped: stopped.stopped, message: stopped.message } });
   }
@@ -2122,6 +2227,15 @@ export async function handleWebApi(input: {
     // 面板上的「调试」按钮：开一个页面会话；页面每分钟续租，空闲 5 分钟或总时长 12 小时才关。
     const requestedProjectDir = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
     if (requestedProjectDir === "") return fail(400, "缺少 projectDir");
+    if (isEsp32ConsoleProject(requestedProjectDir)) {
+      const started = await esp32PanelStart({ subprocess: input.deps.subprocess, signal }, parsed.value);
+      const status = esp32PanelDebugStatus();
+      return ok({
+        debug: started.active
+          ? { ...status, message: started.message }
+          : { ...status, active: false, sessionId: started.sessionId, message: started.message, errors: [...started.errors], notes: [...started.notes], openocdLogTail: [...started.openocdLogTail] },
+      });
+    }
     /* 选中工程根时固件可能在 program/ 或 firmware/ 下：调试会话的 .ioc、ELF 与 probe-rs
      * 预检都要落到程序目录，否则会找不到符号/芯片而退回 OpenOCD。 */
     const projectDir = firmwareProject(requestedProjectDir);
@@ -2142,6 +2256,10 @@ export async function handleWebApi(input: {
     const raw = Array.isArray(parsed.value.commands) ? parsed.value.commands : [];
     const commands = raw.filter((item): item is string => typeof item === "string" && item.trim() !== "");
     if (commands.length === 0) return fail(400, "缺少 commands");
+    const evalProject = withProject(typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "");
+    if (isEsp32ConsoleProject(evalProject)) {
+      return ok({ debugEval: await esp32PanelEval(esp32DebugEngine, parsed.value, signal) });
+    }
     const report = await debugSessions.eval({
       commands,
       keepHalted: parsed.value.keepHalted !== false,

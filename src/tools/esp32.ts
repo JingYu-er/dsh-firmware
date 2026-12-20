@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { DshContext, JsonSchema, ToolDefinition, ToolExec, ToolOutput, WorkingDirectoryService } from "../types.js";
+import type { DshContext, JsonSchema, SubprocessService, ToolDefinition, ToolExec, ToolOutput, WorkingDirectoryService } from "../types.js";
 import { runCapture } from "../engine/subprocess-runner.js";
 import { closeSerial, openSerial, readSerial, setSerialSignals } from "../engine/serial.js";
 import {
@@ -876,6 +876,33 @@ function esp32LogsTool(_ctx: DshContext): ToolDefinition {
       }
     },
   };
+}
+
+export interface Esp32ConsoleActionResult {
+  readonly message: string;
+  readonly report: Record<string, unknown>;
+}
+
+/**
+ * 调试台构建/烧录复用原生 ESP32 工具实现。只注入实际用到的 subprocess；
+ * 调用方始终传 projectDir，不经过 session workingDirectory 查找。
+ */
+export async function runEsp32BuildForConsole(
+  subprocess: SubprocessService,
+  args: { projectDir: string; clean?: boolean; idfPath?: string; timeoutMs?: number },
+  signal: AbortSignal,
+): Promise<Esp32ConsoleActionResult> {
+  const tool = esp32BuildTool({ subprocess } as DshContext);
+  return await tool.execute(args, { signal }) as Esp32ConsoleActionResult;
+}
+
+export async function runEsp32FlashForConsole(
+  subprocess: SubprocessService,
+  args: { projectDir: string; port: string; baud?: number; idfPath?: string; timeoutMs?: number },
+  signal: AbortSignal,
+): Promise<Esp32ConsoleActionResult> {
+  const tool = esp32FlashTool({ subprocess } as DshContext);
+  return await tool.execute(args, { signal }) as Esp32ConsoleActionResult;
 }
 
 export function esp32ToolDefinitions(ctx: DshContext): readonly ToolDefinition[] {

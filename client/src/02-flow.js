@@ -1645,7 +1645,9 @@ const FLOW_HEADER_H = 28;
       return reachesOwner(candidateId);
     }
 
-    function flowValidate(flow, image) {
+    /** allowUnresolvedVariables 仅供未接入变量监视的平台（ESP32）先验证仍可运行的通道/本地部分。 */
+    function flowValidate(flow, image, options) {
+      const allowUnresolvedVariables = options?.allowUnresolvedVariables === true;
       if (!flow || !Array.isArray(flow.nodes) || flow.nodes.length === 0) return "流程为空：先从左侧添加节点";
       const definitions = Array.isArray(flow.definitions) ? flow.definitions : [];
       const definitionProblem = flowValidateDefinitions(definitions);
@@ -1687,9 +1689,9 @@ const FLOW_HEADER_H = 28;
             + flowChannelBucketLabel(bucket) + " 数据源接口，但端口/协议配置不一致；同一接口只能使用一套配置";
         }
       }
-      if (usesVariableGroup && (image === null || image === undefined || !Array.isArray(image.symbols))) return "变量表尚未加载，先点「刷新变量」";
+      if (!allowUnresolvedVariables && usesVariableGroup && (image === null || image === undefined || !Array.isArray(image.symbols))) return "变量表尚未加载，先点「刷新变量」";
       const byId = new Map((Array.isArray(image?.symbols) ? image.symbols : []).map((symbol) => [symbol.id, symbol]));
-      if (usesVariableGroup) {
+      if (!allowUnresolvedVariables && usesVariableGroup) {
         if (groupVars.length === 0) return "变量组「" + flowNodeTitle(groupNode) + "」尚未选择变量";
         for (const symbolId of groupVars) {
           const symbol = byId.get(symbolId);
@@ -1709,7 +1711,7 @@ const FLOW_HEADER_H = 28;
           if (!Number.isFinite(Number(groupNode.config?.triggerThreshold))) return "触发阈值必须是数字";
         }
       }
-      for (const node of variableNodes) {
+      for (const node of allowUnresolvedVariables ? [] : variableNodes) {
         const symbolId = String(node.config?.symbolId ?? "");
         if (symbolId === "") return "变量节点「" + flowNodeTitle(node) + "」未选择变量";
         const symbol = byId.get(symbolId);
@@ -2789,6 +2791,7 @@ const FLOW_HEADER_H = 28;
     }
 
     function useMonitor(projectDir, flowOptions) {
+      const unsupportedReason = typeof flowOptions?.unsupportedReason === "string" ? flowOptions.unsupportedReason : "";
       const elfPath = typeof flowOptions?.elfPath === "string" ? flowOptions.elfPath.trim() : "";
       const provider = flowOptions?.provider === "json-symbols" ? "json-symbols" : "elf-dwarf";
       const configFile = typeof flowOptions?.configFile === "string" ? flowOptions.configFile.trim() : "";
@@ -2831,6 +2834,11 @@ const FLOW_HEADER_H = 28;
           return () => { cancelled = true; };
         }
         setLoading(true);
+        if (unsupportedReason !== "") {
+          setLoading(false);
+          setImage(null);
+          return () => { cancelled = true; };
+        }
         callApi("GET", "monitor/symbols?projectDir=" + encodeURIComponent(projectDir) + "&provider=" + encodeURIComponent(provider) + (elfPath === "" ? "" : "&elfPath=" + encodeURIComponent(elfPath)))
           .then((result) => {
             if (cancelled) return;
@@ -2856,10 +2864,16 @@ const FLOW_HEADER_H = 28;
           cancelled = true;
           if (retryTimer !== null) window.clearTimeout(retryTimer);
         };
-      }, [projectDir, symbolsTick, elfPath, provider]);
+      }, [projectDir, symbolsTick, elfPath, provider, unsupportedReason]);
       useEffect(() => {
         let cancelled = false;
         let timer = null;
+        if (unsupportedReason !== "") {
+          setStatus(null);
+          setAccess(null);
+          setSamples([]);
+          return () => { cancelled = true; };
+        }
         const poll = async () => {
           const query = sinceRef.current > 0 ? "?since=" + encodeURIComponent(String(sinceRef.current)) : "";
           const result = await callApi("GET", "monitor/state" + query);
@@ -2901,12 +2915,16 @@ const FLOW_HEADER_H = 28;
           cancelled = true;
           if (timer !== null) window.clearTimeout(timer);
         };
-      }, [projectDir, pollKick]);
+      }, [projectDir, pollKick, unsupportedReason]);
       const refreshSymbols = useCallback(() => {
         symbolRetryRef.current = 0;
         setSymbolsTick((value) => value + 1);
       }, []);
       const startWith = useCallback(async (variables, startOptions) => {
+        if (unsupportedReason !== "") {
+          setError(unsupportedReason);
+          return false;
+        }
         const list = Array.isArray(variables) ? variables.filter((item) => typeof item === "string" && item !== "") : [];
         if (list.length === 0) {
           setError("先在流程里添加变量读取节点并选择变量");
@@ -2973,8 +2991,9 @@ const FLOW_HEADER_H = 28;
         if (result.value.access !== undefined) setAccess(result.value.access);
         setPollKick((value) => value + 1);
         return true;
-      }, [projectDir, elfPath, configFile, adapterSpeed]);
+      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason]);
       const testProbe = useCallback(async (options) => {
+        if (unsupportedReason !== "") return { ok: false, message: unsupportedReason, target: "", elapsedMs: 0 };
         const opt = options !== null && typeof options === "object" ? options : {};
         const useElfPath = typeof opt.elfPath === "string" && opt.elfPath.trim() !== "" ? opt.elfPath.trim() : elfPath;
         const useBackend = opt.backend === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl";
@@ -3001,8 +3020,9 @@ const FLOW_HEADER_H = 28;
         return report !== null && typeof report === "object"
           ? report
           : { ok: false, message: "探针连接测试没有返回结果", target: "", elapsedMs: 0 };
-      }, [projectDir, elfPath, configFile, adapterSpeed]);
+      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason]);
       const writeVariable = useCallback(async (variable, value) => {
+        if (unsupportedReason !== "") return { ok: false, message: unsupportedReason };
         const result = await callApi("POST", "monitor/write", { variable, value });
         if (!result.ok) {
           setError(result.error);
@@ -3012,8 +3032,9 @@ const FLOW_HEADER_H = 28;
         if (result.value?.monitor?.status) setStatus(result.value.monitor.status);
         setPollKick((current) => current + 1);
         return result.value?.write ?? result.value;
-      }, []);
+      }, [unsupportedReason]);
       const action = useCallback(async (name) => {
+        if (unsupportedReason !== "") { setError(unsupportedReason); return false; }
         const result = await callApi("POST", "monitor/" + name, {});
         if (!result.ok) {
           setError(result.error);
@@ -3028,9 +3049,10 @@ const FLOW_HEADER_H = 28;
         }
         setPollKick((value) => value + 1);
         return true;
-      }, []);
+      }, [unsupportedReason]);
       return {
       projectDir: projectDir,
+      unsupportedReason: unsupportedReason,
       image: image,
         status: status,
         access: access,
@@ -6751,7 +6773,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           setNotice("正在编辑模块定义。返回主流程后才能运行采样。");
           return;
         }
-        const problem = flowValidate(flow.flow, image);
+        const problem = flowValidate(flow.flow, image, { allowUnresolvedVariables: monitor.unsupportedReason !== "" });
         if (problem !== "") {
           setNotice(problem);
           return;
@@ -6765,12 +6787,20 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           setBusy(false);
           return;
         }
-        if (variables.length > 0) {
+        const monitorUnavailable = monitor.unsupportedReason !== "";
+        if (monitorUnavailable && !hasSources) {
+          setNotice(monitor.unsupportedReason);
+          setBusy(false);
+          return;
+        }
+        if (variables.length > 0 && !monitorUnavailable) {
           await monitor.startWith(variables, flowMonitorConfig(flow.flow));
         }
         if (channelRuntime !== null && hasSources) {
           channelRuntime.start();
-          if (variables.length === 0) setNotice("通道数据源已启动，采样来自数据源节点。");
+          if (monitorUnavailable && variables.length > 0) {
+            setNotice("ESP32 变量监视尚未接入：已跳过变量读取，仅采集通道数据；串口、运算与曲线仍可使用。");
+          } else if (variables.length === 0) setNotice("通道数据源已启动，采样来自数据源节点。");
         }
         setBusy(false);
       };
@@ -6864,10 +6894,10 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             type: "button",
             className: "d32-btn",
             style: CANVAS_BUTTON,
-            disabled: monitor.loading,
-            title: "重新读取当前 ELF 的变量表",
+            disabled: monitor.loading || monitor.unsupportedReason !== "",
+            title: monitor.unsupportedReason !== "" ? monitor.unsupportedReason : "重新读取当前 ELF 的变量表",
             onClick: monitor.refreshSymbols,
-          }, monitor.loading ? "解析中…" : "刷新变量"),
+          }, monitor.unsupportedReason !== "" ? "变量不可用" : (monitor.loading ? "解析中…" : "刷新变量")),
         ),
         e(
           "div",

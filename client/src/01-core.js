@@ -2167,9 +2167,35 @@ function ensureDebugStyleTag() {
     }
 
     /** 调试会话状态：面板里与「当前会话」相关的块共用一次轮询。 */
-    function useDebugStatus(intervalMs) {
-      const state = usePolling("debug", "debug", null, intervalMs);
+    function useDebugStatus(intervalMs, projectDir) {
+      const scoped = typeof projectDir === "string" && projectDir !== "" ? projectDir : undefined;
+      const state = usePolling("debug", "debug", null, intervalMs, scoped);
       return { debug: state.value, error: state.error, reload: state.reload };
+    }
+
+    /**
+     * 工程级调试能力。服务端只凭工程的 CMake/IDF 证据选择 provider，
+     * 前端不按目录名或芯片字符串猜；未识别时保留原有 STM32 界面。
+     */
+    function useConsoleProvider(projectDir) {
+      const key = typeof projectDir === "string" ? projectDir : "";
+      const [state, setState] = useState({ projectDir: key, info: key === "" ? { id: "unknown", displayName: "未识别" } : { id: "pending", displayName: "识别工程中" } });
+      useEffect(() => {
+        let closed = false;
+        if (key === "") {
+          setState({ projectDir: key, info: { id: "unknown", displayName: "未识别" } });
+          return () => { closed = true; };
+        }
+        setState({ projectDir: key, info: { id: "pending", displayName: "识别工程中" } });
+        callApi("GET", "console/provider?projectDir=" + encodeURIComponent(key)).then((result) => {
+          if (closed) return;
+          const info = result.ok === true && result.value && result.value.console && typeof result.value.console === "object"
+            ? result.value.console : { id: "unknown", displayName: "未识别" };
+          setState({ projectDir: key, info: info });
+        });
+        return () => { closed = true; };
+      }, [key]);
+      return state.projectDir === key ? state.info : { id: "pending", displayName: "识别工程中" };
     }
 
     /** 调试会话摘要：只读呈现 /debug 的结果，不触发探针动作。 */
@@ -2178,7 +2204,7 @@ function ensureDebugStyleTag() {
       const [closing, setClosing] = useState(false);
       const debug = props.debug ?? null;
       const error = props.error ?? "";
-      const quota = (value) => (value !== null && typeof value === "object" && value.used !== undefined ? String(value.used) + "/" + String(value.budget) : "—");
+      const quota = (value) => (value !== null && typeof value === "object" && value.used !== undefined ? String(value.used) + "/" + String(value.budget ?? value.limit) : "—");
       const body = [];
       if (error !== "") {
         body.push(e("div", { key: "error", style: { opacity: 0.7 } }, "读取调试会话失败：" + error));
@@ -2189,11 +2215,14 @@ function ensureDebugStyleTag() {
       } else {
         body.push(metaRow("状态", "进行中 · 剩余 " + String(Math.ceil(Number(debug.remainingMs) / 1000)) + " s"));
         body.push(metaRow("会话", String(debug.sessionId)));
-        body.push(metaRow("端口", "gdb " + String(debug.port) + " · tcl " + String(debug.tclPort)));
+        body.push(metaRow("端口", debug.provider === "esp32" ? "GDB " + String(debug.port) : "gdb " + String(debug.port) + " · tcl " + String(debug.tclPort)));
         body.push(metaRow("工程", String(debug.projectDir)));
         body.push(metaRow("符号", String(debug.elfPath)));
-        body.push(metaRow("断点", quota(debug.breakpoints)));
-        body.push(metaRow("观察点", quota(debug.watchpoints)));
+        if (debug.provider === "esp32") {
+          body.push(metaRow("目标", String(debug.target ?? "ESP32") + (debug.architecture ? " · " + String(debug.architecture) : "")));
+          body.push(metaRow("后端", "OpenOCD + GDB（ESP-IDF）"));
+        } else body.push(metaRow("断点", quota(debug.breakpoints)));
+        if (debug.provider !== "esp32") body.push(metaRow("观察点", quota(debug.watchpoints)));
         const traces = Array.isArray(debug.outputs) ? debug.outputs.slice(-3).reverse() : [];
         if (traces.length > 0) {
           body.push(
@@ -2663,8 +2692,8 @@ function ensureDebugStyleTag() {
         e(
           "div",
           { className: "d32-dbg-session-sub" },
-          e("span", { className: "d32-dbg-chip", title: "当前 .ioc 的芯片" }, String(props.chip ?? "STM32")),
-          e(
+          e("span", { className: "d32-dbg-chip", title: props.esp32 === true ? "ESP-IDF 目标架构" : "当前 .ioc 的芯片" }, String(props.chip ?? "STM32")),
+          props.esp32 === true ? e("span", { style: { opacity: 0.7, fontSize: "11px" }, title: "OpenOCD + GDB；不支持切换 STM32 的 probe-rs 后端" }, "OpenOCD + GDB") : e(
             "select",
             {
               className: "d32-wave-select",
@@ -2802,6 +2831,15 @@ function ensureDebugStyleTag() {
 
     function DebugPage(props) {
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+      const consoleProvider = props.provider && typeof props.provider === "object" ? props.provider : { id: "unknown" };
+      const isEsp32 = consoleProvider.id === "esp32";
+      const openocdConfigKey = "dsh-stm32:esp32-openocd-config:" + projectDir;
+      const [openocdConfig, setOpenocdConfig] = React.useState(() => {
+        try { return window.localStorage.getItem(openocdConfigKey) ?? ""; } catch (error) { return ""; }
+      });
+      React.useEffect(() => {
+        try { window.localStorage.setItem(openocdConfigKey, openocdConfig); } catch (error) { /* 无存储时仅本页有效 */ }
+      }, [openocdConfigKey, openocdConfig]);
       const [status, setStatus] = useState("未连接调试会话");
       const stopHandlerRef = React.useRef(null);
       const stopHelpersRef = React.useRef(null);
@@ -2832,7 +2870,7 @@ function ensureDebugStyleTag() {
       React.useEffect(() => {
         let alive = true;
         const poll = () => {
-          callApi("GET", "debug").then((result) => {
+          callApi("GET", "debug?projectDir=" + encodeURIComponent(projectDir)).then((result) => {
             if (alive !== true) return;
             const value = result.ok === true && result.value && typeof result.value.debug === "object" ? result.value.debug : {};
             const active = result.ok === true && value.active === true;
@@ -2879,19 +2917,20 @@ function ensureDebugStyleTag() {
         poll();
         const timer = window.setInterval(poll, 500);
         return () => { alive = false; window.clearInterval(timer); };
-      }, []);
+      }, [projectDir]);
       const [backends, setBackends] = useState({ list: [], preferred: "auto", note: "" });
       /* S401：语言服务不再放在调试页（用户不该在这里看到 clangd 安装状态）；clangd 随工具链安装。 */
       React.useEffect(() => {
         let alive = true;
-        callApi("GET", "debug/backends").then((result) => {
+        callApi("GET", "debug/backends?projectDir=" + encodeURIComponent(projectDir)).then((result) => {
           if (alive !== true || result.ok !== true) return;
           const value = result.value.backends ?? {};
-          setBackends({ list: Array.isArray(value) ? value : [], preferred: String(value.preferred ?? "auto"), note: "" });
+          setBackends({ list: Array.isArray(value) ? value : [], preferred: String(value.preferred ?? "auto"), note: String(value.note ?? "") });
         });
         return () => { alive = false; };
-      }, []);
+      }, [projectDir]);
       const pickBackend = async (id) => {
+        if (isEsp32) return;
         const result = await callApi("POST", "debug/backend", { id: id });
         if (result.ok !== true) { setBackends((prev) => ({ ...prev, note: String(result.error ?? "切换失败") })); return; }
         setBackends((prev) => ({ ...prev, preferred: id, note: "后端在下次开会话时生效" }));
@@ -2929,13 +2968,17 @@ function ensureDebugStyleTag() {
       const svdRef = React.useRef(svd);
       const refreshSvdValuesRef = React.useRef(null);
       const loadSvd = React.useCallback(async () => {
+        if (isEsp32) {
+          setSvd((prev) => ({ ...prev, tree: null, note: "ESP32 当前不使用 SVD 外设树；请在「变量」或表达式求值中读取寄存器/内存。" }));
+          return;
+        }
         const result = await callApi("POST", "svd/tree", { projectDir: projectDir });
         if (result.ok !== true) {
           setSvd((prev) => ({ ...prev, tree: null, note: String(result.error ?? "SVD 读取失败") }));
           return;
         }
         setSvd((prev) => ({ ...prev, tree: result.value.svd ?? null, note: "" }));
-      }, [projectDir]);
+      }, [projectDir, isEsp32]);
       React.useEffect(() => { void loadSvd(); }, [loadSvd]);
       React.useEffect(() => { svdRef.current = svd; }, [svd]);
 
@@ -2943,7 +2986,7 @@ function ensureDebugStyleTag() {
       const gdbQueue = React.useRef(Promise.resolve());
       const gdb = React.useCallback((commands, keepHalted) => {
         const run = async () => {
-          const result = await callApi("POST", "debug/eval", { commands: commands, keepHalted: keepHalted !== false });
+          const result = await callApi("POST", "debug/eval", { commands: commands, keepHalted: keepHalted !== false, projectDir: projectDir });
           if (!result.ok) return { ok: false, text: result.error ?? "调用失败", stopState: null };
           const payload = result.value.debugEval ?? {};
           const output = String(payload.output ?? "");
@@ -2953,7 +2996,7 @@ function ensureDebugStyleTag() {
         const task = gdbQueue.current.then(run, run);
         gdbQueue.current = task.then(() => undefined, () => undefined);
         return task;
-      }, []);
+      }, [projectDir]);
 
       const locOf = (text) => {
         const matched = String(text).match(/([\w./\\-]+\.(?:c|h|s|S|cc|cpp|hpp)):(\d+)/gu);
@@ -3009,7 +3052,7 @@ function ensureDebugStyleTag() {
         if (items.length === 0) return;
         const failed = [];
         for (const item of items) {
-          const result = await callApi("POST", "debug/breakpoints", { action: "add", location: String(item.file) + ":" + Number(item.line) });
+          const result = await callApi("POST", "debug/breakpoints", { action: "add", location: String(item.file) + ":" + Number(item.line), projectDir: projectDir });
           if (result.ok !== true) failed.push(item);
         }
         persistPending(failed);
@@ -3034,7 +3077,7 @@ function ensureDebugStyleTag() {
           publishBps();
           return;
         }
-        const result = await callApi("POST", "debug/breakpoints", { action: "enable", id: num, enabled: enabled });
+          const result = await callApi("POST", "debug/breakpoints", { action: "enable", id: num, enabled: enabled, projectDir: projectDir });
         if (result.ok !== true) setStatus("切换断点失败：" + String(result.error ?? ""));
         refreshBps();
       };
@@ -3044,7 +3087,7 @@ function ensureDebugStyleTag() {
           publishBps();
           return;
         }
-        const result = await callApi("POST", "debug/breakpoints", { action: "remove", id: num });
+          const result = await callApi("POST", "debug/breakpoints", { action: "remove", id: num, projectDir: projectDir });
         if (result.ok !== true) setStatus("删除断点失败：" + String(result.error ?? ""));
         refreshBps();
       };
@@ -3080,17 +3123,17 @@ function ensureDebugStyleTag() {
           await removeBreakpoint(found.num, found);
           return;
         }
-        const result = await callApi("POST", "debug/breakpoints", { action: "add", location: text });
+          const result = await callApi("POST", "debug/breakpoints", { action: "add", location: text, projectDir: projectDir });
         if (result.ok !== true) setStatus("打断点失败：" + String(result.error ?? ""));
         refreshBps();
       };
       const saveBreakpoint = async (num, condition, hitCount) => {
         if (condition !== undefined) {
-          const result = await callApi("POST", "debug/breakpoints", { action: "condition", id: num, condition: String(condition) });
+          const result = await callApi("POST", "debug/breakpoints", { action: "condition", id: num, condition: String(condition), projectDir: projectDir });
           if (result.ok !== true) setStatus("改条件失败：" + String(result.error ?? ""));
         }
         if (hitCount !== undefined) {
-          const result = await callApi("POST", "debug/breakpoints", { action: "hitcount", id: num, hitCount: Number(hitCount) });
+          const result = await callApi("POST", "debug/breakpoints", { action: "hitcount", id: num, hitCount: Number(hitCount), projectDir: projectDir });
           if (result.ok !== true) setStatus("改命中次数失败：" + String(result.error ?? ""));
         }
         refreshBps();
@@ -3265,12 +3308,12 @@ function ensureDebugStyleTag() {
       };
 
       const loadWatch = React.useCallback(async () => {
-        const result = await callApi("GET", "watch");
+        const result = await callApi("GET", "watch?projectDir=" + encodeURIComponent(projectDir));
         if (!result.ok) return;
         const value = result.value.watch;
         const entries = Array.isArray(value) ? value : (value && Array.isArray(value.entries) ? value.entries : []);
         setWatch({ entries: entries });
-      }, []);
+      }, [projectDir]);
 
       React.useEffect(() => {
         loadWatch();
@@ -3278,7 +3321,7 @@ function ensureDebugStyleTag() {
 
       /** 停止后统一采样一次；与手动「采样」走同一条路，避免 UI 与 agent 看到两份值。 */
       const sampleWatch = React.useCallback(async () => {
-        const result = await callApi("POST", "watch", { action: "sample" });
+        const result = await callApi("POST", "watch", { action: "sample", projectDir: projectDir });
         if (result.ok !== true) {
           setWatchStale(false);
           return;
@@ -3287,7 +3330,7 @@ function ensureDebugStyleTag() {
         const rows = Array.isArray(report.entries) ? report.entries : (Array.isArray(report.samples) ? report.samples : []);
         setWatchValues(rows.map((row) => String(row.expression ?? "") + " = " + String(row.value ?? "?")).join("\n"));
         setWatchStale(false);
-      }, []);
+      }, [projectDir]);
 
       React.useEffect(() => {
         if (typeof window === "undefined") return undefined;
@@ -3340,12 +3383,13 @@ function ensureDebugStyleTag() {
           };
           /** 没有断点时，复位后临时停在 main，避免会话停在复位地址。 */
           const runToMain = async () => {
-            setStatus("正在从 main 开始…");
-            publishStatus("正在从 main 开始…");
-            const result = await gdb(["monitor reset halt", "tbreak main", "continue"]);
+            const entrySymbol = isEsp32 ? "app_main" : "main";
+            setStatus("正在从 " + entrySymbol + " 开始…");
+            publishStatus("正在从 " + entrySymbol + " 开始…");
+            const result = await gdb(["monitor reset halt", "tbreak " + entrySymbol, "continue"]);
             if (result.ok !== true) {
-              const why = String(result.text ?? "").split("\n").filter(function (line) { return line.trim() !== ""; }).slice(-1)[0] || "main 没停住";
-              const text = "从 main 开始失败：" + why;
+              const why = String(result.text ?? "").split("\n").filter(function (line) { return line.trim() !== ""; }).slice(-1)[0] || entrySymbol + " 没停住";
+              const text = "从 " + entrySymbol + " 开始失败：" + why;
               setStatus(text);
               publishStatus(text);
               return;
@@ -3355,7 +3399,7 @@ function ensureDebugStyleTag() {
               stopHelpersRef.current.markStopHandled(stopped);
             }
             const loc = stopped !== null && stopped.file !== "" ? lspRelPathOf(projectDir, stopped.file) + ":" + stopped.line : locOf(result.text);
-            const text = loc === "" ? "已从 main 开始" : "已停在 main · " + loc + (stopped !== null && stopped.func !== "" ? " · " + stopped.func : "");
+            const text = loc === "" ? "已从 " + entrySymbol + " 开始" : "已停在 " + entrySymbol + " · " + loc + (stopped !== null && stopped.func !== "" ? " · " + stopped.func : "");
             setStatus(text);
             publishStatus(text);
             if (stopped !== null && stopped.file !== "") publishLocation(stopped.file, stopped.line);
@@ -3469,7 +3513,9 @@ function ensureDebugStyleTag() {
           if (cmd === "start") {
             setStatus("正在开启调试会话…");
             publishStatus("正在开启调试会话…");
-            callApi("POST", "debug/session", { projectDir: projectDir }).then(async (result) => {
+            const sessionBody = { projectDir: projectDir };
+            if (isEsp32 && openocdConfig.trim() !== "") sessionBody.openocdConfig = openocdConfig.trim();
+            callApi("POST", "debug/session", sessionBody).then(async (result) => {
               const debug = result.value?.debug ?? {};
               const ok = result.ok === true && debug.active === true;
               const hadPending = pendingRef.current.length > 0;
@@ -3545,7 +3591,7 @@ function ensureDebugStyleTag() {
         };
         window.addEventListener("d32-debug-event", onCmd);
         return () => window.removeEventListener("d32-debug-event", onCmd);
-      }, [gdb, refreshBps, refreshLocals, refreshFrames, sampleWatch, refreshScopes, bps, projectDir]);
+      }, [gdb, refreshBps, refreshLocals, refreshFrames, sampleWatch, refreshScopes, bps, projectDir, isEsp32, openocdConfig]);
 
       /* 页面重开或会话由 agent 开启时，停住状态也该像 VS Code 一样把四块内容补齐。 */
       React.useEffect(() => {
@@ -3567,9 +3613,9 @@ function ensureDebugStyleTag() {
       /* 页面还开着就每分钟续租一次；停在断点看代码不会因为两分钟没发 gdb 命令被回收。 */
       React.useEffect(() => {
         if (sessionActive !== true) return undefined;
-        const timer = setInterval(() => { void callApi("POST", "debug/touch", {}); }, 60_000);
+        const timer = setInterval(() => { void callApi("POST", "debug/touch", { projectDir: projectDir }); }, 60_000);
         return () => clearInterval(timer);
-      }, [sessionActive]);
+      }, [sessionActive, projectDir]);
 
       /** 目标停住时按寄存器地址取值；位域用寄存器自带的 bitOffset/bitWidth 解码。 */
       const readSvdRegister = React.useCallback(async (per, reg) => {
@@ -3721,8 +3767,8 @@ function ensureDebugStyleTag() {
       const saveWatchExpression = async (id, expression) => {
         const text = String(expression ?? "").trim();
         if (text === "") { setWatchEdit(null); return; }
-        if (id !== null && id !== undefined) await callApi("POST", "watch", { action: "remove", ids: [Number(id)] });
-        const result = await callApi("POST", "watch", { action: "add", kind: "value", expressions: [text] });
+        if (id !== null && id !== undefined) await callApi("POST", "watch", { action: "remove", ids: [Number(id)], projectDir: projectDir });
+        const result = await callApi("POST", "watch", { action: "add", kind: "value", expressions: [text], projectDir: projectDir });
         if (result.ok !== true) { setStatus("改监视失败：" + String(result.error ?? "")); return; }
         setWatchEdit(null);
         await loadWatch();
@@ -3875,13 +3921,14 @@ function ensureDebugStyleTag() {
           status: status,
           active: sessionActive,
           backends: backends,
-          chip: chipLabel,
+          chip: isEsp32 ? String(consoleProvider.esp32?.target ?? "ESP32") : chipLabel,
+          esp32: isEsp32,
           onBackend: pickBackend,
         }),
         e(
           TreeSection,
           { key: "build", id: "build", projectDir: projectDir, title: "构建与烧录", icon: "tools", defaultOpen: false },
-          e(BuildCard, { key: "build-card", projectDir: projectDir }),
+          e(BuildCard, { key: "build-card", projectDir: projectDir, provider: consoleProvider, openocdConfig: openocdConfig, onOpenocdConfig: setOpenocdConfig }),
         ),
         e(
           TreeSection,
@@ -3919,7 +3966,7 @@ function ensureDebugStyleTag() {
             count: watchEntries.length,
             defaultOpen: true,
             actions: [mini("采样", () => { void sampleWatch(); }), mini("全删", async () => {
-              await callApi("POST", "watch", { action: "clear" });
+              await callApi("POST", "watch", { action: "clear", projectDir: projectDir });
               setWatchValues("");
               setWatchStale(false);
               loadWatch();
@@ -3956,7 +4003,7 @@ function ensureDebugStyleTag() {
                       className: "d32-bp-remove",
                       title: "删除这条监视",
                       onClick: async () => {
-                        const result = await callApi("POST", "watch", { action: "remove", ids: [Number(row.id)] });
+                        const result = await callApi("POST", "watch", { action: "remove", ids: [Number(row.id)], projectDir: projectDir });
                         if (result.ok) loadWatch();
                         else setStatus("删除监视失败：" + String(result.error ?? ""));
                       },
@@ -3976,7 +4023,7 @@ function ensureDebugStyleTag() {
                   event.preventDefault();
                   const expression = watchInput.trim();
                   if (expression === "") return;
-                  callApi("POST", "watch", { action: "add", kind: "value", expressions: [expression] }).then((result) => {
+                  callApi("POST", "watch", { action: "add", kind: "value", expressions: [expression], projectDir: projectDir }).then((result) => {
                     if (result.ok) { setWatchInput(""); loadWatch(); void sampleWatch(); }
                     else setStatus("添加监视失败：" + String(result.error ?? ""));
                   });
@@ -3985,7 +4032,7 @@ function ensureDebugStyleTag() {
               mini("添加", async () => {
                 const expression = watchInput.trim();
                 if (expression === "") return;
-                const result = await callApi("POST", "watch", { action: "add", kind: "value", expressions: [expression] });
+                const result = await callApi("POST", "watch", { action: "add", kind: "value", expressions: [expression], projectDir: projectDir });
                 if (result.ok) { setWatchInput(""); loadWatch(); }
                 else setStatus("添加监视失败：" + String(result.error ?? ""));
               }),
@@ -4109,7 +4156,7 @@ function ensureDebugStyleTag() {
                     event.preventDefault();
                     const loc = bpInput.trim();
                     if (loc === "") return;
-                    callApi("POST", "debug/breakpoints", { action: "add", location: loc, condition: bpCond.trim(), hitCount: /^[0-9]+$/u.test(bpHit.trim()) ? Number(bpHit.trim()) : 0 }).then((result) => {
+                    callApi("POST", "debug/breakpoints", { action: "add", location: loc, condition: bpCond.trim(), hitCount: /^[0-9]+$/u.test(bpHit.trim()) ? Number(bpHit.trim()) : 0, projectDir: projectDir }).then((result) => {
                       setBpInput("");
                       if (result.ok !== true) { setStatus("打断点失败：" + String(result.error ?? "")); return; }
                       setBpCond("");
@@ -4129,6 +4176,7 @@ function ensureDebugStyleTag() {
                     location: loc,
                     condition: bpCond.trim(),
                     hitCount: /^[0-9]+$/u.test(bpHit.trim()) ? Number(bpHit.trim()) : 0,
+                    projectDir: projectDir,
                   });
                   setBpInput("");
                   if (result.ok !== true) { setStatus("打断点失败：" + String(result.error ?? "")); return; }
@@ -4156,7 +4204,7 @@ function ensureDebugStyleTag() {
                 mini("加观察点", async () => {
                   const expr = watchExpr.trim();
                   if (expr === "") return;
-                  const result = await callApi("POST", "debug/breakpoints", { action: "watch", expression: expr, kind: watchKind });
+                  const result = await callApi("POST", "debug/breakpoints", { action: "watch", expression: expr, kind: watchKind, projectDir: projectDir });
                   if (result.ok !== true) { setStatus("加观察点失败：" + String(result.error ?? "未知错误")); return; }
                   setWatchExpr("");
                   refreshBps();
@@ -4176,7 +4224,6 @@ function ensureDebugStyleTag() {
                   { className: "d32-vars" },
                   regs.values
                     .map((item) => ({ name: regs.names[item.number] || "#" + String(item.number), value: item.value, number: item.number }))
-                    .filter((item) => /^(r\d+|sp|lr|pc|xpsr|cpsr)$/iu.test(item.name))
                     .map((item) =>
                       e(
                         "div",
@@ -4189,7 +4236,7 @@ function ensureDebugStyleTag() {
                 ),
           ],
         ),
-        e(
+        isEsp32 ? null : e(
           TreeSection,
           {
             key: "svd",
@@ -4329,18 +4376,29 @@ function ensureDebugStyleTag() {
       const [busy, setBusy] = useState("");
       const [note, setNote] = useState("");
       const [errors, setErrors] = useState([]);
+      const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
+      const isEsp32 = props.provider?.id === "esp32";
+      const portKey = "dsh-stm32:esp32-flash-port:" + projectDir;
+      const baudKey = "dsh-stm32:esp32-flash-baud:" + projectDir;
+      const [port, setPort] = useState(() => { try { return window.localStorage.getItem(portKey) ?? ""; } catch (error) { return ""; } });
+      const [baud, setBaud] = useState(() => { try { return window.localStorage.getItem(baudKey) ?? "460800"; } catch (error) { return "460800"; } });
+      React.useEffect(() => { try { window.localStorage.setItem(portKey, port); } catch (error) { /* 无需处理 */ } }, [portKey, port]);
+      React.useEffect(() => { try { window.localStorage.setItem(baudKey, baud); } catch (error) { /* 无需处理 */ } }, [baudKey, baud]);
       const run = async (path, body, label) => {
         setBusy(label);
         setNote(label + "中…这期间页面不要关。");
         setErrors([]);
         if (path === "flash") {
           const wasActive = typeof window !== "undefined" && !/未连接调试会话|调试已停止/u.test(String(window.__d32DebugStatus ?? ""));
-          await callApi("POST", "debug/stop", {});
+          await callApi("POST", "debug/stop", { projectDir: projectDir });
           if (wasActive && typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "stop" } }));
           }
         }
-        const result = await callApi("POST", path, body);
+        const payload = path === "flash" && isEsp32
+          ? Object.assign({}, body, { port: port.trim(), baud: Number(baud) > 0 ? Number(baud) : 460800 })
+          : body;
+        const result = await callApi("POST", path, payload);
         setBusy("");
         if (!result.ok) {
           setNote(result.error);
@@ -4350,12 +4408,11 @@ function ensureDebugStyleTag() {
         setNote(report.message);
         setErrors(Array.isArray(report.errors) ? report.errors.slice(0, 5) : []);
       };
-      const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
       const disabled = busy !== "" || projectDir === "";
-      const button = (key, label, onClick) =>
+      const button = (key, label, onClick, blocked) =>
         e(
           "button",
-          { key: key, type: "button", disabled: disabled, onClick: onClick, className: "d32-build-btn" },
+          { key: key, type: "button", disabled: disabled || blocked === true, onClick: onClick, className: "d32-build-btn", title: blocked === true ? (key === "flash" ? "先填写 ESP32 烧录串口" : "先填写 OpenOCD 配置") : undefined },
           label,
         );
       return e(
@@ -4372,7 +4429,21 @@ function ensureDebugStyleTag() {
             setErrors([]);
             if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("d32-debug-event", { detail: { cmd: "start" } }));
           }),
-          button("flash", "烧录", () => run("flash", { projectDir: projectDir }, "烧录")),
+          button("flash", "烧录", () => run("flash", { projectDir: projectDir }, "烧录"), isEsp32 && port.trim() === ""),
+        ),
+        !isEsp32 ? null : e("div", { style: { marginTop: "7px", display: "flex", flexDirection: "column", gap: "5px", fontSize: "11px" } },
+          e("label", { style: { opacity: 0.7 } }, "OpenOCD 板级配置（开始调试用）"),
+          e("input", {
+            value: props.openocdConfig ?? "", placeholder: "board/esp32s3-builtin.cfg",
+            title: "相对 ESP-IDF 的 openocd/scripts 目录；例如内置 USB Serial/JTAG 用 board/esp32s3-builtin.cfg。经典 ESP32 无内置 JTAG，需要外接探针的配置。",
+            onChange: (event) => props.onOpenocdConfig?.(event.target.value),
+            style: Object.assign({}, debugStyles.input, { width: "100%", boxSizing: "border-box" }),
+          }),
+          e("div", { style: { display: "flex", gap: "5px" } },
+            e("input", { value: port, placeholder: "烧录串口，例如 COM6", onChange: (event) => setPort(event.target.value), style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: 0 }) }),
+            e("input", { value: baud, placeholder: "460800", inputMode: "numeric", onChange: (event) => setBaud(event.target.value), style: Object.assign({}, debugStyles.input, { width: "76px" }) }),
+          ),
+          e("div", { style: { opacity: 0.55, lineHeight: 1.55 } }, "ESP32 烧录不会自动选 COM 口；调试配置为空时由引擎按工程 openocd.cfg 查找并报告缺失项。"),
         ),
         note === "" ? null : e("div", { style: { padding: "3px 0 0", opacity: 0.75 } }, note),
         errors.length === 0 ? null : e("div", { style: { padding: "2px 0 0", opacity: 0.85, fontFamily: "ui-monospace, monospace", whiteSpace: "pre-wrap" } }, errors.join("\n")),
@@ -6478,6 +6549,33 @@ function ensureDebugStyleTag() {
       return { info: info, error: error, reload: () => setTick((n) => n + 1) };
     }
 
+    /** ESP-IDF 工程事实来自服务端探测，不显示 SWD/J-Link 等不适用的 STM32 状态。 */
+    function Esp32ProjectCard(props) {
+      const info = props.provider?.esp32 ?? {};
+      const events = Array.isArray(props.events) ? props.events : [];
+      const latest = events.filter((item) => (item.kind === "esp32_build" || item.kind === "esp32_flash") && item.status !== "start").slice(-1)[0];
+      const fileNames = (items) => (Array.isArray(items) ? items : []).map((item) => String(item).replace(/\\/gu, "/").split("/").slice(-1)[0]).join("、");
+      const rows = [
+        ["工程", String(info.projectName ?? "—")],
+        ["目标", String(info.target ?? "未配置") + (info.architecture ? " · " + String(info.architecture) : "")],
+        ["Flash", info.flashSize ? String(info.flashSize) : "待探测"],
+        ["sdkconfig", info.sdkconfigPresent ? "已有" : "缺少（先 esp32_project create 或 set-target）"],
+        ["产物", (info.binPaths ?? []).length > 0 ? fileNames(info.binPaths) : (info.buildDirPresent ? "构建目录存在，暂无已确认的 bin" : "尚未构建")],
+      ];
+      return e(
+        "div",
+        { style: { padding: "8px 10px", border: "1px solid var(--d32-line)", borderRadius: "var(--d32-r)", background: "var(--d32-panel)", display: "flex", flexDirection: "column", gap: "2px" } },
+        e("div", { style: { fontSize: "12px", fontWeight: 600, marginBottom: "2px" } }, "ESP32 工程"),
+        rows.map((pair) => e("div", { key: pair[0], style: { display: "flex", justifyContent: "space-between", gap: "12px", fontSize: "12px" } },
+          e("span", { style: { opacity: 0.6 } }, pair[0]),
+          e("span", { style: { textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: pair[1] }, pair[1]),
+        )),
+        latest ? e("div", { style: { marginTop: "4px", fontSize: "11px", opacity: 0.8 }, title: String(latest.summary ?? "") },
+          (latest.kind === "esp32_flash" ? "最近烧录：" : "最近构建：") + (latest.status === "ok" ? "成功" : "失败") + " · " + String(latest.summary ?? "")) : null,
+        e("div", { style: { marginTop: "4px", fontSize: "11px", opacity: 0.55, lineHeight: 1.6 } }, "ESP-IDF 构建与烧录；调试使用 OpenOCD + GDB。硬件观察点、寄存器与变量在左侧「调试」页。"),
+      );
+    }
+
     /** 探针卡片：默认只给「名称 + 序列号 + 位置」，VID/PID 与 interface 收进「详情」。 */
     function ProbeCard(props) {
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
@@ -6763,6 +6861,11 @@ function ensureDebugStyleTag() {
     /* 状态页只回答「现在能不能干活」（S290）：工程是什么、芯片多少、上次构建烧录成不成，
        串口/RTT/监视只给只读结论，配置统一放通道页。 */
     function ProjectStatusCard(props) {
+      if (props.provider && props.provider.id === "esp32") return null;
+      return e(LegacyProjectStatusCard, props);
+    }
+
+    function LegacyProjectStatusCard(props) {
       const projectDir = typeof props.projectDir === "string" ? props.projectDir : "";
       const pinout = usePinout(projectDir, 15000);
       const clocks = useClockTree(projectDir, 15000);
@@ -10805,10 +10908,10 @@ function waveRobustRange(rows, channelCount) {
       useEffect(() => {
         if (typeof props.focusFailures === "number" && props.focusFailures > 0) setTab("channels");
       }, [props.focusFailures]);
-      const debugInfo = useDebugStatus(5000);
+      const debugInfo = useDebugStatus(5000, typeof props.projectDir === "string" && props.projectDir !== "" ? props.projectDir : "");
       const [touchMessage, setTouchMessage] = useState("");
       const touchSession = async () => {
-        const result = await callApi("POST", "debug/touch", {});
+        const result = await callApi("POST", "debug/touch", { projectDir: projectDir });
         if (!result.ok) setTouchMessage(result.error);
         else {
           setTouchMessage("已续期，剩余 " + String(Math.ceil(Number(result.value?.debug?.remainingMs ?? 0) / 1000)) + " s");
@@ -10816,7 +10919,7 @@ function waveRobustRange(rows, channelCount) {
         }
       };
       const closeSession = async () => {
-        const result = await callApi("POST", "debug/stop", {});
+        const result = await callApi("POST", "debug/stop", { projectDir: projectDir });
         if (!result.ok) {
           setTouchMessage("关闭失败：" + result.error);
           return "关闭失败：" + result.error;
@@ -10852,6 +10955,7 @@ function waveRobustRange(rows, channelCount) {
         : (debugInfo.debug?.projectDir !== undefined && debugInfo.debug?.projectDir !== null && debugInfo.debug.projectDir !== ""
           ? debugInfo.debug.projectDir
           : (typeof props.fallbackProjectDir === "string" ? props.fallbackProjectDir : ""));
+      const consoleProvider = useConsoleProvider(projectDir);
       const setStateFor = (key, patch) => {
         setView((previous) => {
           const next = Object.assign({}, previous);
@@ -10961,9 +11065,13 @@ function waveRobustRange(rows, channelCount) {
         dt: waveDt,
         capacity: waveCfg.capacity,
       });
-      const flow = useFlow(projectDir);
+        const flow = useFlow(projectDir);
         const flowConfig = flowMonitorConfig(flow.flow);
-        const monitor = useMonitor(projectDir, flowConfig);
+        const monitor = useMonitor(projectDir, consoleProvider.id === "esp32"
+          ? Object.assign({}, flowConfig, { unsupportedReason: "ESP32 变量监视尚未接入调试台；普通串口通道、运算与曲线仍可使用。" })
+          : consoleProvider.id === "pending"
+            ? Object.assign({}, flowConfig, { unsupportedReason: "正在识别工程类型，稍候再运行采样。" })
+            : flowConfig);
         const [flowChannelRunning, setFlowChannelRunning] = React.useState(false);
         const [flowChannelPaused, setFlowChannelPaused] = React.useState(false);
         const flowChannelCollecting = activity === "canvas" && flowChannelRunning && !flowChannelPaused;
@@ -11224,8 +11332,8 @@ function waveRobustRange(rows, channelCount) {
       const projectName = projectDir === "" ? "跟随会话" : projectDir.replace(/\\/gu, "/").split("/").filter((part) => part !== "").slice(-1)[0];
       const body = [
         e(SessionCard, { key: "session", debug: debugInfo.debug, error: debugInfo.error, onTouch: touchSession, touchMessage: touchMessage, onClose: closeSession }),
-        e(ProbeCard, { key: "probe-card", projectDir: projectDir }),
-        e(ProjectStatusCard, { key: "project-card", projectDir: projectDir, events: props.events }),
+        consoleProvider.id === "esp32" ? e(Esp32ProjectCard, { key: "probe-card", provider: consoleProvider, events: props.events }) : e(ProbeCard, { key: "probe-card", projectDir: projectDir }),
+        e(ProjectStatusCard, { key: "project-card", projectDir: projectDir, events: props.events, provider: consoleProvider }),
         e(ChannelStatusCard, {
           key: "channel-card",
           serial: serialState.serial,
@@ -11348,7 +11456,7 @@ function waveRobustRange(rows, channelCount) {
           : activity === "canvas"
         ? e(FlowSidebar, { key: "canvas-side", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
           : activity === "debug"
-          ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir) })
+          ? e(DebugPage, { key: "debug-page", projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir), provider: consoleProvider })
           : activity === "files"
           ? e(FileTree, {
               key: "tree",
@@ -11383,6 +11491,13 @@ function waveRobustRange(rows, channelCount) {
                 e(HostProbe, { key: "probe" }),
               ]);
       const failCountFromEvents = failCount;
+      if (consoleProvider.id === "pending") {
+        return e(
+          "div",
+          { className: "d32-app", style: { display: "flex", alignItems: "center", justifyContent: "center", flex: "1 1 auto", width: "100%", height: "100%", color: "var(--d32-text)", background: "var(--d32-bg)" } },
+          e("div", { style: { opacity: 0.65, fontSize: "12px" } }, "正在识别工程类型…"),
+        );
+      }
       return e(
         "div",
         {
@@ -11535,7 +11650,7 @@ function waveRobustRange(rows, channelCount) {
             },
             [
             activity === "canvas"
-        ? e(CanvasPage, { key: "canvas-page", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode })
+        ? e(CanvasPage, { key: "canvas-page", monitor: monitor, flow: flow, channelRuntime: flowChannelRuntime, viewMode: canvasViewMode, setViewMode: setCanvasViewMode, provider: consoleProvider })
               : activity === "channels"
               ? e(WaveCanvas, { viewKey: waveViewKey,
                   key: "wave",
@@ -15760,11 +15875,11 @@ function parseVariables(text) {
   return out.slice(0, 80);
 }
 
-/* 核心寄存器 CLI（info registers）：r0 0x... / sp / pc / xPSR。 */
+  /* 寄存器 CLI（info registers）：通用标识符后跟数值；覆盖 ARM 的 r0/sp/xPSR 与 Xtensa/RISC-V 的 a0/ra/pc 等。 */
   function parseRegisterList(text) {
   var out = [];
   String(text || "").split(/\r?\n/u).forEach(function (line) {
-    var match = /^\s*(r\d+|sp|lr|pc|xpsr|cpsr|msp|psp|primask|basepri|faultmask|control)\s+(0x[0-9a-fA-F]+|-?\d+)/iu.exec(line);
+    var match = /^\s*([A-Za-z][A-Za-z0-9_]*)\s+(0x[0-9a-fA-F]+|-?\d+)/u.exec(line);
     if (match !== null) out.push({ name: match[1], value: match[2] });
   });
     return out;

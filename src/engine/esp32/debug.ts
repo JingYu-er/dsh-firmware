@@ -769,6 +769,10 @@ export function validateEsp32DebugCommand(raw: string, mode: Esp32DebugCommandMo
     return { ok: true, value: { command, mode: "cli", action: "run", miCommand: runCommand } };
   }
   if (lower === "interrupt" || lower === "pause") return { ok: true, value: { command, mode: "cli", action: "interrupt" } };
+  // 调试台用 echo 给一批只读查询加分段标记。echo 只回显文本，不改变目标或 GDB 状态。
+  if (/^echo\s+[^\r\n]+$/u.test(command)) return { ok: true, value: { command, mode: "cli", action: "console" } };
+  // 旧调试台「全删」按钮发送 MI 形式的 -break-delete；改写成等价的 GDB CLI 命令。
+  if (lower === "-break-delete") return { ok: true, value: { command: "delete", mode: "cli", action: "console" } };
 
   // 别名统一成 OpenOCD monitor 命令；只接受这些动作，不接受 flash/efuse 等 monitor 子命令。
   if (lower === "halt") command = "monitor halt";
@@ -1513,6 +1517,21 @@ export class Esp32DebugEngine {
     return this.reportOf(session);
   }
 
+  /** 面板轮询只能续空闲租约，不能突破会话的总时长上限。 */
+  touch(): boolean {
+    const session = this.current;
+    if (session === null) return false;
+    session.lastUsedAt = this.now();
+    return true;
+  }
+
+  /** 供调试台轮询：不向目标发命令，只读取 GDB MI 已知的运行态与最近停止位置。 */
+  consoleSnapshot(): { readonly running: boolean; readonly stopped: Esp32DebugStopped | null } | null {
+    const session = this.current;
+    if (session === null) return null;
+    return { running: session.gdbClient.targetRunning, stopped: session.gdbClient.latestStop };
+  }
+
   async sweepExpired(): Promise<boolean> {
     const session = this.current;
     if (session === null) return false;
@@ -2029,7 +2048,15 @@ export class Esp32DebugEngine {
   }
 
   /** 插件卸载或 turn 结束时调用；会终止当前会话与租约定时器。 */
-  async disposeAll(reason = "插件卸载或回合结束"): Promise<Esp32DebugStopReport> {
+  async disposeAll(reason = "插件卸载或回合结束", options: { readonly skipOwner?: string } = {}): Promise<Esp32DebugStopReport> {
+    const current = this.current;
+    if (current !== null && options.skipOwner !== undefined && current.owner === options.skipOwner) {
+      return {
+        ok: true, stopped: false, sessionId: current.id, durationMs: 0, errors: [],
+        openocdLogTail: [], openocdStderrTail: [], gdbStderrTail: [],
+        message: "保留调试台持有的 ESP32 会话：" + reason,
+      };
+    }
     this.stopSweeper();
     return this.stop(reason);
   }
@@ -2038,6 +2065,6 @@ export class Esp32DebugEngine {
 /** 模块级共享会话，供 esp32_debug_* 工具与集成端清理函数使用。 */
 export const esp32DebugEngine = new Esp32DebugEngine();
 
-export async function disposeEsp32DebugSessions(reason = "调试会话清理"): Promise<Esp32DebugStopReport> {
-  return esp32DebugEngine.disposeAll(reason);
+export async function disposeEsp32DebugSessions(reason = "调试会话清理", options: { readonly skipOwner?: string } = {}): Promise<Esp32DebugStopReport> {
+  return esp32DebugEngine.disposeAll(reason, options);
 }
