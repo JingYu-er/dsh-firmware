@@ -53,7 +53,7 @@ ESP-IDF 的工具链（GCC、GDB、OpenOCD、esptool、CMake、Ninja、Python �
 ESP32 派生缓存默认在 `%USERPROFILE%\.dsh-firmware\esp32`，可用 `DSH_ESP32_HOME` 覆盖。
 它不写入或清理 STM32 的 `.dsh-stm32` / `~/.dsh-stm32` 数据。
 
-## Target 官方事实与一致性（0.3.0）
+## Target 官方事实与一致性（未发布改动）
 
 ESP-IDF 负责编译、链接与烧录；插件在需要查询或核对 target 时，只从本机已安装的官方源读取事实：
 
@@ -90,7 +90,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 串口日志工具和现有串口桥共享会话，但它不会自动替用户找 ESP32 端口。烧录工具在启动
 `idf.py flash` 前要求已有 ELF/BIN；不会先全片擦除，也不使用 STM32 调试探针。
 
-## 2026-12-20：0.3.0 第一阶段真机复核
+## 2026-12-20：未发布改动的真机复核
 
 同一台经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash / CH340 COM6，在已安装 ESP-IDF v5.5.7 上重新
 运行公开 `firmware_doctor → firmware_build → firmware_flash → esp32_logs`。`esp32_probe`

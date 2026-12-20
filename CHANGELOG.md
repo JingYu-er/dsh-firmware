@@ -1,6 +1,8 @@
 # 更新日志
 
-## 0.3.0 — 2026-12-20
+## 未发布（开发中，尚未分配版本号）
+
+以下改动已进入 main，但**没有升版本、没有发布 npm、没有打 tag**；npm 最新发布仍是 0.2.1。
 
 ### 新增
 
@@ -19,7 +21,7 @@
 
 - 真机（2026-12-20，经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340 COM6，ESP-IDF v5.5.7）：真实 `esp32_target_facts` 派生 246 个数值宏、记录 7 个未求值表达式宏与 16 个地址区间，二次调用命中缓存；`esp32_assets verify` 通过（1 个板级事实、1 个 target 事实、IDF 元数据）；`esp32_probe` 记录 `target:"esp32"` 及 `esp32.py` 名称证据。
 - 真实公共链路 `firmware_doctor → esp32_probe → esp32_assets → firmware_build → firmware_flash → esp32_logs` 全通过；doctor/build/flash 的四项一致性均为 pass、`consistency.status:"consistent"`，增量构建 2.7 s、COM6 460800 校验烧录 7.4 s、5 s 收到 52 行含 ROM/应用启动日志。只验证了经典 ESP32。
-- `npm run build` 成功；`npm test`：123 个离线套件、1612 项通过、0 失败。`npm run test:pack` 全部通过；`npm run test:size`：包体 2560.3 KB / 解包 9543.4 KB / 380 个文件，护栏通过。
+- `npm run build` 成功；`npm test`：123 个离线套件、1612 项通过、0 失败。`npm run test:pack` 全部通过；`npm run test:size`（版本仍为 0.2.1）：包体 2560.4 KB / 解包 9543.5 KB / 380 个文件，护栏通过。
 
 ## 0.2.1 — 2026-12-20
 

@@ -4,11 +4,11 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.3.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
+[![version](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 已接入为**实验性支持**：10 项 `esp32_*` 原生工具覆盖 ESP-IDF 检测/安装、板级事实缓存、工程创建与信息、构建、串口烧录和启动日志。0.3.0 新增 `esp32_target_facts`：从已安装 IDF 的版本、target、toolchain、`soc_caps.h` 与 `soc.h` 现场派生带源哈希和完整性摘要的只读事实，缓存按 IDF 版本/target 隔离；`esp32_probe` 用已安装 esptool 的官方名称集合归一化 target。doctor/project_info/build/flash 会核对工程 target、架构、实际板卡 target 与 Flash 配置，缺证据标为未验证，不一致只提示（不自动改配置、不改变原操作成败）。这些事实不把“IDF 支持某 target”冒充“本插件已实机验收”。第一版真机验收对象仍是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。共享入口 `firmware_doctor`、`firmware_build`、`firmware_flash` 会按工程事实自动分派到 STM32 或 ESP32，也可用 `provider:"stm32"|"esp32"` 显式指定；其余共享能力是否可用仍以 [Provider 路由说明](docs/providers.md#共享路由如何选-provider) 为准。其它 ESP32 系列、JTAG 调试与配置事务尚未完成。详见 [ESP32 provider](docs/esp32.md)。
+ESP32 provider 已接入为**实验性支持**：当前 npm 发布版 0.2.1 提供 9 项 `esp32_*` 原生工具；main 上尚未发布的开发改动新增第 10 项 `esp32_target_facts`，尚未分配新版本号、没有发布到 npm。该工具从已安装 IDF 的版本、target、toolchain、`soc_caps.h` 与 `soc.h` 现场派生带源哈希和完整性摘要的只读事实，缓存按 IDF 版本/target 隔离；`esp32_probe` 用已安装 esptool 的官方名称集合归一化 target。doctor/project_info/build/flash 会核对工程 target、架构、实际板卡 target 与 Flash 配置，缺证据标为未验证，不一致只提示（不自动改配置、不改变原操作成败）。这些事实不把“IDF 支持某 target”冒充“本插件已实机验收”。第一版真机验收对象仍是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。共享入口 `firmware_doctor`、`firmware_build`、`firmware_flash` 会按工程事实自动分派到 STM32 或 ESP32，也可用 `provider:"stm32"|"esp32"` 显式指定；其余共享能力是否可用仍以 [Provider 路由说明](docs/providers.md#共享路由如何选-provider) 为准。其它 ESP32 系列、JTAG 调试与配置事务尚未完成。详见 [ESP32 provider](docs/esp32.md)。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -62,7 +62,7 @@ dsh plugin --profile desktop add dsh-firmware
 
 `dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-firmware` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.3.0`
+- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.1`
 - 卸载：`dsh plugin --profile desktop remove dsh-firmware`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
 
@@ -72,10 +72,10 @@ dsh plugin --profile desktop add dsh-firmware
 
 ```powershell
 dsh plugin --profile desktop remove dsh-stm32
-dsh plugin --profile desktop add dsh-firmware@0.3.0
+dsh plugin --profile desktop add dsh-firmware@0.2.1
 ```
 
-0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.3.0 在 ESP32 实验性支持上新增 IDF target 官方事实缓存与工程/板卡/Flash 一致性核对；已有 `dsh-firmware@0.2.1` 可直接安装 `dsh-firmware@0.3.0` 后完全重启 DSH。升级与变更详情见 [更新日志](CHANGELOG.md)。
+0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在 ESP32 上加入实验性支持、Provider API 与共享路由。main 上另有尚未发布的 IDF target 官方事实缓存与工程/板卡/Flash 一致性核对；它们不属于 npm 0.2.1，版本号仍未提升。升级与变更详情见 [更新日志](CHANGELOG.md)。
 
 ### 补齐工具链
 

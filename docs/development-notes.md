@@ -1,6 +1,6 @@
 # 开发笔记（原 README）
 
-## 2026-12-20：ESP32 target 官方事实与一致性校验（0.3.0 第一阶段）
+## 2026-12-20：ESP32 target 官方事实与一致性校验（未发布开发改动）
 
 - 背景：ESP-IDF/esptool 已负责工具链、构建与烧录，插件不应复制一份会过期的芯片表；但要做 target 查询、板卡/工程核对和以后的寄存器/引脚事实，仍需按 **IDF 版本 + target** 从本机官方源派生。本轮仍只把经典 ESP32 视为实机验收范围，官方 `SUPPORTED_TARGETS` 不是插件的“全系可用”名单。
 - `src/engine/esp32/target-facts.ts`：读取 `tools/cmake/version.cmake`、`tools/idf_py_actions/constants.py`（正式/预览名单）、`tools/cmake/toolchain-<target>.cmake`、`soc/<target>/include/soc/soc_caps.h`、`soc.h`。`SOC_*` 数值宏只解析安全字面量（十进制/十六/二进制、括号、U/L 后缀），宏表达式不执行，单列 `unparsedSocCapMacros`；`soc.h` 成对 `*_LOW/*_HIGH` 派生成地址区间，不冒充可用 RAM/Flash。事实记录 5 个源文件字节数/SHA-256、版本、根目录、架构、工具链前缀、摘要。`targets/<IDF版本>/<target>.json` 按 target/版本隔离，缓存须同时通过自身摘要、当前版本/根目录和实时源哈希；损坏/变更自动重建并记录 previousIssues，`refresh:true` 强制重建。
@@ -10,7 +10,7 @@
 - 新增 8 项离线测试 `test/esp32-target-facts-units.test.mjs`：C 字面量/表达式隔离、合成官方源派生/预览拒绝/完整性、缓存命中/源变化/篡改/clear、esptool 封装别名/未知/歧义、sdkconfig/defaults 架构与 Flash 优先级、四检三态与 s3 未实机范围、工具写入与 assets verify（合成 IDF 夹具，不依赖本机）。更新 provider/public-router 数量断言。
 - 真实源：本机 IDF v5.5.7 上的 target facts 工具派生 246 个数值宏、7 个未求值表达式宏、16 个地址区间、5 个源哈希；二次调用缓存命中。真实 `esp32_probe` 把 `ESP32-D0WDQ6` 归为 `esp32`（esptool `esp32.py` 别名证据+哈希）。`esp32_assets verify` 实际通过：1 个板级事实、1 个 target 事实、IDF 元数据。
 - 真机复核（COM6，同一个经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340，非其它型号）：先复跑公共 `firmware_doctor → esp32_probe → esp32_assets → firmware_build → firmware_flash → esp32_logs`，全通过。首跑 target 事实缓存尚空时 build/flash 如实 `partial`（缺事实未验证）；写入并二次校验 target 事实后复跑，doctor/build/flash 四检全部 `pass`、`status:"consistent"`；增量构建 2.7 s、460800 烧录 7.4 s、5 s 收到 52 行并识别 ROM/应用启动。S3/C3 等仅用合成源验证解析与拒绝边界，没有硬件验证。
-- 最终离线：`npm run build` 成功；`npm test` **123 套件 / 1612 项通过 / 0 失败**；`npm run test:pack` 全过；`npm run test:size` **包体 2560.3 KB / 解包 9543.4 KB / 380 文件**、护栏通过；`npm pack --dry-run --json` 确认 `lib/engine/esp32/target-facts.js` 与 `consistency.js` 在 tarball 中。版本升到 0.3.0，未发布 npm/未打 tag；以实际后续发布为准。
+- 最终离线：`npm run build` 成功；`npm test` **123 套件 / 1612 项通过 / 0 失败**；`npm run test:pack` 全过；`npm run test:size`（版本回退到 0.2.1 后）**包体 2560.4 KB / 解包 9543.5 KB / 380 文件**、护栏通过；`npm pack --dry-run --json` 确认 `lib/engine/esp32/target-facts.js` 与 `consistency.js` 在 tarball 中。**未发布 npm/未打 tag，版本保持 0.2.1。**此前未经用户同意误把 package/README/changelog 升为 0.3.0 并推送（42dfe11），随后回退版本元数据、保留未发布功能并追加更正提交；后续不得未经同意升版本或发布。
 
 ## 2026-12-20：多 provider 共享 `firmware_*` 路由（0.2.1）
 
