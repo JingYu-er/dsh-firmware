@@ -7575,12 +7575,14 @@ function ensureDebugStyleTag() {
       const serial = props.serial ?? null;
       const open = serial !== null && serial.open === true;
       const [ports, setPorts] = useState([]);
+      /* SPP 是系统配对的蓝牙虚拟串口，和「全部串口」不是同一份清单。 */
+      const [btPorts, setBtPorts] = useState([]);
       const [bleDevices, setBleDevices] = useState([]);
       const [bleLink, setBleLink] = useState({ ok: false, services: [], note: "", busy: false });
       const [bleScanning, setBleScanning] = useState(false);
       const bleScanTimerRef = React.useRef(null);
       const bleScanAliveRef = React.useRef(true);
-      const [note, setNote] = useState("");
+      const [note, setNote] = useState({ owner: "", text: "" });
       /* RTT（S311）：地址与开关状态都归这个面板；服务端每条回执带一份 rtt 对象。 */
       const [rtt, setRtt] = useState({ running: false, port: 0, note: "" });
       const readRtt = (payload) => {
@@ -7689,12 +7691,12 @@ function ensureDebugStyleTag() {
       const refreshPorts = async () => {
         const result = await callApi("GET", "serial/ports");
         if (!result.ok) {
-          setNote(result.error);
+          setNote({ owner: "serial", text: result.error });
           return;
         }
         const list = result.value?.serialPorts?.ports ?? [];
         setPorts(list);
-        setNote("可用端口 " + String(list.length) + " 个");
+        setNote({ owner: "serial", text: "可用端口 " + String(list.length) + " 个" });
         if (cfg.port.trim() === "" && list.length > 0) patch({ port: String(list[0].port ?? "") });
       };
       /* 开着的串口才是真实来源：把端口回填到下拉，别让人以为还停在旧端口。 */
@@ -7708,18 +7710,21 @@ function ensureDebugStyleTag() {
       const scanBluetooth = async () => {
         const result = await callApi("GET", "bluetooth/devices");
         if (!result.ok) {
-          setNote(result.error);
+          setBtPorts([]);
+          setNote({ owner: "bt", text: result.error });
           return;
         }
         const payload = result.value?.bluetooth;
         const list = payload?.devices ?? [];
+        setBtPorts(list);
         if (list.length === 0) {
-          setNote(String(payload?.message ?? "没找到蓝牙虚拟串口。"));
+          setNote({ owner: "bt", text: String(payload?.message ?? "没找到蓝牙虚拟串口。") });
           return;
         }
-        setPorts(list);
-        setNote("蓝牙串口 " + String(list.length) + " 个 · " + String(payload?.hint ?? ""));
-        if (cfg.port.trim() === "" && list.length > 0) patch({ port: String(list[0].port ?? "") });
+        setNote({ owner: "bt", text: "蓝牙串口 " + String(list.length) + " 个 · " + String(payload?.hint ?? "") });
+        if (!list.some((item) => String(item.port) === String(cfg.port).trim())) {
+          patch({ port: String(list[0].port ?? "") });
+        }
       };
       useEffect(() => {
         refreshPorts();
@@ -7729,12 +7734,12 @@ function ensureDebugStyleTag() {
         if (bleScanning === true || bleScanTimerRef.current !== null) return;
         setBleScanning(true);
         setBleDevices([]);
-        setNote("扫描中… 0 个");
+        setNote({ owner: "bt", text: "扫描中… 0 个" });
         const started = await callApi("POST", "bluetooth/ble/scan/start", { seconds: 20 });
         if (bleScanAliveRef.current !== true) return;
         if (!started.ok) {
           setBleScanning(false);
-          setNote(started.error);
+          setNote({ owner: "bt", text: started.error });
           return;
         }
         const deadline = Date.now() + 30000;
@@ -7750,24 +7755,25 @@ function ensureDebugStyleTag() {
           if (!result.ok) {
             stopPolling();
             setBleScanning(false);
-            setNote(result.error);
+            setNote({ owner: "bt", text: result.error });
             return;
           }
           const payload = result.value?.bluetoothBle;
           const list = Array.isArray(payload?.devices) ? payload.devices : [];
           setBleDevices(list);
           if (payload?.running === true && Date.now() <= deadline) {
-            setNote("扫描中… " + String(list.length) + " 个");
+            setNote({ owner: "bt", text: "扫描中… " + String(list.length) + " 个" });
             bleScanTimerRef.current = window.setTimeout(() => { void poll(); }, 300);
             return;
           }
           stopPolling();
           setBleScanning(false);
-          setNote(
-            list.length === 0
+          setNote({
+            owner: "bt",
+            text: list.length === 0
               ? "20 秒内没收到任何 BLE 广播。"
               : "BLE 设备 " + String(list.length) + " 个（按信号强度排序）",
-          );
+          });
           if (String(cfg.bleAddress ?? "").trim() === "" && list.length > 0) patch({ bleAddress: String(list[0].address ?? "") });
         };
         bleScanTimerRef.current = window.setTimeout(() => { void poll(); }, 0);
@@ -7843,8 +7849,12 @@ function ensureDebugStyleTag() {
       }, []);
       const openSerial = async () => {
         const baud = Number(cfg.baudRate);
+        if (source === "bt" && btMode === "spp" && !btPorts.some((item) => String(item.port) === String(cfg.port).trim())) {
+          setNote({ owner: "bt", text: "先点「扫描」选择已配对的经典蓝牙虚拟串口。" });
+          return;
+        }
         if (!Number.isInteger(baud) || baud <= 0) {
-          setNote("波特率要填一个正整数（例如 115200），空着打不开串口。");
+          setNote({ owner: source === "bt" ? "bt" : "serial", text: "波特率要填一个正整数（例如 115200），空着打不开串口。" });
           return;
         }
         const result = await callApi("POST", "serial/open", {
@@ -7857,17 +7867,19 @@ function ensureDebugStyleTag() {
           dtr: cfg.dtr === true,
           rts: cfg.rts === true,
         });
-        setNote(result.ok ? String(result.value?.serial?.message ?? "已下发打开串口") : result.error);
+        const note = result.ok ? String(result.value?.serial?.message ?? "已下发打开串口") : result.error;
+        setNote({ owner: source === "bt" ? "bt" : "serial", text: note });
         if (result.ok) props.onSerialChanged();
       };
       const closeSerial = async () => {
         const result = await callApi("POST", "serial/close", {});
-        setNote(result.ok ? String(result.value?.serial?.message ?? "已关闭串口") : result.error);
+        const note = result.ok ? String(result.value?.serial?.message ?? "已关闭串口") : result.error;
+        setNote({ owner: source === "bt" ? "bt" : "serial", text: note });
         if (result.ok) props.onSerialChanged();
       };
       const sendSignals = async (next) => {
         const result = await callApi("POST", "serial/signals", next);
-        setNote(result.ok ? "信号已下发" : result.error);
+        setNote({ owner: "serial", text: result.ok ? "信号已下发" : result.error });
       };
       const toggleSignal = (name) => {
         const value = cfg[name] !== true;
@@ -8099,9 +8111,9 @@ function ensureDebugStyleTag() {
                     onChange: (event) => patch({ port: event.target.value }),
                     title: "已配对设备里的虚拟串口",
                   },
-                  ports.length === 0
+                  btPorts.length === 0
                     ? e("option", { value: "" }, "还没扫描")
-                    : ports.map((item) =>
+                    : btPorts.map((item) =>
                         e("option", { key: item.port, value: item.port, title: item.description }, String(item.name ?? item.port) + " · " + item.port),
                       ),
                 )
@@ -8207,7 +8219,7 @@ function ensureDebugStyleTag() {
               ),
           ...(source === "rtt" ? rttRows : source === "bt" ? btRows : source === "wifi" ? wifiRows : serialRows),
           /* 串口那边的提示（端口计数、参数错误）在 RTT 下不成立，跟着串口行一起收起来（S311）。 */
-          note === "" || source === "rtt" ? null : e("div", { key: "note", className: "d32-wave-note" }, note),
+          note.text === "" || note.owner !== source || source === "rtt" ? null : e("div", { key: "note", className: "d32-wave-note" }, note.text),
         ], source === "serial"
           ? e("button", { type: "button", className: "d32-wave-mini", onClick: refreshPorts, title: "重新检测串口" }, "刷新")
           : null),
@@ -8922,7 +8934,9 @@ function waveRobustRange(rows, channelCount) {
         if (plot !== null && plot.bbox !== undefined && plot.bbox.width > 1) {
           return { left: plot.bbox.left, top: plot.bbox.top, width: plot.bbox.width, height: plot.bbox.height };
         }
-        const box = plotBox(hostRef.current);
+        /* 从画布切到通道页时，服务端缓冲可能先带回帧：首帧 ref 尚未挂上也要能渲染。 */
+        const host = hostRef.current;
+        const box = host === null ? { left: 0, top: 0, width: size.width, height: size.height } : plotBox(host);
         return { left: box.left, top: box.top, width: box.width, height: box.height };
       };
       const plotBox = (node) => {

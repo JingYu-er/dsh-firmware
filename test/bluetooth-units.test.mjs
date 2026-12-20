@@ -46,6 +46,26 @@ test("客户端：BLE 模式能扫描并列设备，SPP 仍是虚拟串口（S36
   assert.ok(client.includes("经典蓝牙（SPP）"), "SPP 模式仍保留");
 });
 
+test("蓝牙 SPP：设备清单只来自已配对的蓝牙虚拟串口，不复用全部串口", () => {
+  const src = read("client/src/01-core.js");
+  assert.ok(src.includes('const [btPorts, setBtPorts] = useState([]);'), "SPP 要有独立的设备状态");
+  const scan = src.slice(src.indexOf("const scanBluetooth = async"), src.indexOf("useEffect(() => {", src.indexOf("const scanBluetooth = async")));
+  assert.ok(scan.includes("setBtPorts(list)"), "扫描结果写入独立清单");
+  assert.ok(!scan.includes("setPorts(list)"), "扫描结果不能覆盖串口列表");
+  const bt = src.slice(src.indexOf('title: "已配对设备里的虚拟串口"'), src.indexOf('title: "扫 20 秒 BLE'));
+  assert.ok(bt.includes("btPorts.map"), "SPP 下拉只列蓝牙设备");
+  assert.ok(!bt.includes("ports.map"), "SPP 下拉不能列全部串口");
+  assert.ok(src.includes('if (source === "bt" && btMode === "spp" && !btPorts.some('), "未扫描或端口不在蓝牙清单时不能直接打开");
+});
+
+test("通道提示按来源归属：切换到 WiFi/串口后不残留 BLE/串口计数", () => {
+  const src = read("client/src/01-core.js");
+  assert.ok(src.includes('const [note, setNote] = useState({ owner: "", text: "" });'), "提示同时记录来源");
+  assert.ok(src.includes('note.text === "" || note.owner !== source || source === "rtt"'), "只显示当前来源的提示");
+  assert.ok(src.includes('setNote({ owner: "serial", text: "可用端口 "'), "串口计数归属 serial");
+  assert.ok(src.includes('setNote({ owner: "bt", text: String(payload?.message'), "蓝牙扫描归属 bt");
+});
+
 test("服务端：路由表里有 /bluetooth/ble/scan（S361）", () => {
   const api = read("src/engine/web-api.ts");
   assert.ok(api.includes('WEB_API_PREFIX + "/bluetooth/ble/scan"'), "BLE 扫描路由要登记");
@@ -100,4 +120,3 @@ test('RTT 提供原始字节模式，供波形总线使用（S373）', () => {
   const api = readFileSync(new URL('../src/engine/web-api.ts', import.meta.url), 'utf8');
   assert.ok(api.includes('startRttRaw('), 'rtt/start 走原始模式');
 });
-

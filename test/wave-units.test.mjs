@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   BINARY_TAIL,
@@ -467,3 +468,13 @@ test("S366：波形订阅按来源隔离，bt 与 serial 不串帧", async () =>
   bridge.resetWave("serial");
 });
 
+test("通道页首帧已有缓冲但绘图 host 尚未挂载时，plotRect 不读取 null", () => {
+  const src = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  const start = src.indexOf("const plotRect = () => {");
+  const end = src.indexOf("const plotBox = (node) =>", start);
+  assert.ok(start >= 0 && end > start, "plotRect 位于 WaveCanvas 内");
+  const block = src.slice(start, end);
+  assert.ok(block.includes("const host = hostRef.current;"), "先取当前绘图 host");
+  assert.ok(block.includes('host === null ? { left: 0, top: 0, width: size.width, height: size.height } : plotBox(host)'), "首帧 ref 为空时给出可渲染的安全矩形");
+  assert.ok(!block.includes("plotBox(hostRef.current)"), "不能把可能为 null 的 ref 直接传给 plotBox");
+});
