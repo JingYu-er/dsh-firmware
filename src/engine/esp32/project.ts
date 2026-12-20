@@ -19,6 +19,9 @@ export interface Esp32ProjectInfo {
   readonly projectName: string | null;
   readonly target: string | null;
   readonly targetSource: "sdkconfig" | "sdkconfig.defaults" | "none";
+  readonly architecture: string | null;
+  readonly flashSize: string | null;
+  readonly flashSizeSource: "sdkconfig" | "sdkconfig.defaults" | "none";
   readonly files: readonly string[];
   readonly sdkconfigPresent: boolean;
   readonly buildDirPresent: boolean;
@@ -33,13 +36,24 @@ function directoryIfExists(path: string): boolean {
   try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
-function targetFromFile(path: string): string | null {
+interface Esp32ConfigValues {
+  readonly target: string | null;
+  readonly architecture: string | null;
+  readonly flashSize: string | null;
+}
+
+function configValuesFromFile(path: string): Esp32ConfigValues {
+  const empty = { target: null, architecture: null, flashSize: null };
   try {
     const text = readFileSync(path, "utf8");
-    const match = /^\s*CONFIG_IDF_TARGET\s*=\s*"([^"]+)"/mu.exec(text);
-    return match?.[1]?.trim() || null;
+    const target = /^\s*CONFIG_IDF_TARGET\s*=\s*"([^"]+)"/mu.exec(text)?.[1]?.trim() || null;
+    const architecture = /^\s*CONFIG_IDF_TARGET_ARCH\s*=\s*"([^"]+)"/mu.exec(text)?.[1]?.trim() || null;
+    const flashLiteral = /^\s*CONFIG_ESPTOOLPY_FLASHSIZE\s*=\s*"(\d+\s*MB)"/mu.exec(text)?.[1]?.replace(/\s+/gu, "")?.toUpperCase() ?? null;
+    const flashBoolean = /^\s*CONFIG_ESPTOOLPY_FLASHSIZE_(\d+)MB\s*=\s*y/mu.exec(text)?.[1];
+    const flashSize = flashLiteral ?? (flashBoolean === undefined ? null : flashBoolean + "MB");
+    return { target, architecture, flashSize };
   } catch {
-    return null;
+    return empty;
   }
 }
 
@@ -79,6 +93,7 @@ export function inspectEsp32Project(inputDir: string): Esp32ProjectInfo {
   if (!exists) {
     return {
       projectDir, exists: false, idfProject: false, projectName: null, target: null, targetSource: "none",
+      architecture: null, flashSize: null, flashSizeSource: "none",
       files: [], sdkconfigPresent: false, buildDirPresent: false,
       artifacts: { elf: [], bin: [], map: [], flashArgs: null, flasherArgs: null, partitionTables: [] },
     };
@@ -93,15 +108,18 @@ export function inspectEsp32Project(inputDir: string): Esp32ProjectInfo {
   try { rootCmake = readFileSync(join(projectDir, "CMakeLists.txt"), "utf8"); } catch { /* 缺失文件由结果说明 */ }
   const idfProject = rootCmake.includes("project.cmake") || rootCmake.includes("$ENV{IDF_PATH}") && /\bproject\s*\(/u.test(rootCmake);
   const sdkconfigPresent = fileIfExists(join(projectDir, "sdkconfig"));
-  const targetFromSdk = sdkconfigPresent ? targetFromFile(join(projectDir, "sdkconfig")) : null;
-  const targetFromDefaults = targetFromSdk === null ? targetFromFile(join(projectDir, "sdkconfig.defaults")) : null;
+  const sdk: Esp32ConfigValues = sdkconfigPresent ? configValuesFromFile(join(projectDir, "sdkconfig")) : { target: null, architecture: null, flashSize: null };
+  const defaults = configValuesFromFile(join(projectDir, "sdkconfig.defaults"));
   return {
     projectDir,
     exists: true,
     idfProject,
     projectName: projectNameFromCmake(rootCmake),
-    target: targetFromSdk ?? targetFromDefaults,
-    targetSource: targetFromSdk !== null ? "sdkconfig" : targetFromDefaults !== null ? "sdkconfig.defaults" : "none",
+    target: sdk.target ?? defaults.target,
+    targetSource: sdk.target !== null ? "sdkconfig" : defaults.target !== null ? "sdkconfig.defaults" : "none",
+    architecture: sdk.architecture ?? defaults.architecture,
+    flashSize: sdk.flashSize ?? defaults.flashSize,
+    flashSizeSource: sdk.flashSize !== null ? "sdkconfig" : defaults.flashSize !== null ? "sdkconfig.defaults" : "none",
     files,
     sdkconfigPresent,
     buildDirPresent: directoryIfExists(join(projectDir, "build")),

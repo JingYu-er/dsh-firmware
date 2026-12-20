@@ -90,6 +90,18 @@ F1 SVD 从官方/上游现场生成并写入本机缓存。**非 F1 HAL 的 `.io
 - `scripts/assets/build-assets.mjs`、`family-assets.mjs` 是历史上的离线生成器/研究脚本，
   不参与运行时与发布构建；`.ioc` 模板原样随仓库保存，不要求反复生成或更新。
 
+## ESP32 target 事实（0.3.0）
+
+与 STM32 的上游派生分开，ESP32 的 target 事实源是本机已安装的 ESP-IDF，产物在
+`%USERPROFILE%\.dsh-firmware\esp32\targets\<IDF版本>\<target>.json`（可用
+`DSH_ESP32_HOME` 覆盖）。`esp32_target_facts` 只读 `tools/cmake/version.cmake`、
+`tools/idf_py_actions/constants.py`、`tools/cmake/toolchain-<target>.cmake`、
+`components/soc/<target>/include/soc/soc_caps.h` 与 `soc.h`；缓存保存版本、架构、工具链前缀、
+可安全解析的数值宏、未求值宏名单、成对地址区间、5 个源文件的字节数/SHA-256 和完整性摘要。
+缺少源、preview target、无法解析的宏表达式不补默认值。`esp32_probe` 另从已安装 esptool 的
+`targets/*.py` 官方名称字典归一化实际芯片，名称不明或歧义时不猜。`esp32_assets clear` 会连同
+旧 IDF 元数据和板级事实一起清掉 ESP32 专属派生缓存，不触碰 STM32 缓存。
+
 ## 许可与第三方归属
 
 仓库 `assets/ioc` 中保存的 CubeMX 生成 `.ioc` 模板随 npm 包发布；代码模板

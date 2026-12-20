@@ -45,8 +45,8 @@ console.log(await registry.detectProject("D:/path/to/project"));
 
 - `id: "esp32"`，`displayName: "Espressif ESP32"`，第一版只声明实际存在的 doctor/toolchain-install/project-create/build/flash/asset-cache/serial 能力。
 - `detectProject` 只认引用 ESP-IDF `project.cmake` 的根 CMake 工程（有 sdkconfig 时置信度更高）；普通 CMake 不猜测。
-- 注册 9 个原生入口：`esp32_env_install`、`esp32_doctor`、`esp32_probe`、`esp32_assets`、`esp32_project_create`、`esp32_project_info`、`esp32_build`、`esp32_flash`、`esp32_logs`。
-- `publicToolNames`：`esp32_doctor → firmware_doctor`、`esp32_build → firmware_build`、`esp32_flash → firmware_flash`；9 个 `esp32_*` 原生名全部保留为正式入口。
+- 注册 10 个原生入口：`esp32_target_facts`、`esp32_env_install`、`esp32_doctor`、`esp32_probe`、`esp32_assets`、`esp32_project_create`、`esp32_project_info`、`esp32_build`、`esp32_flash`、`esp32_logs`。`esp32_target_facts` 从已安装 IDF 的官方源派生版本化事实，`esp32_probe` 用 esptool 官方名称集合归一化 target；doctor/project_info/build/flash 追加工程、板卡、架构与 Flash 一致性报告，警告不改变原操作成败。
+- `publicToolNames`：`esp32_doctor → firmware_doctor`、`esp32_build → firmware_build`、`esp32_flash → firmware_flash`；10 个 `esp32_*` 原生名全部保留为正式入口。
 - 只有确实实现的 doctor/build/flash 参与共享路由；调试、配置事务、OTA、项目导出等仍只由各自原生入口提供，不因 `detectProject` 能识别 ESP32 就冒充实现。
 
 ## 公共工具名
@@ -82,7 +82,7 @@ console.log(await registry.detectProject("D:/path/to/project"));
 
 `stm32_env_install`、`stm32_project_create`、`stm32_generate`、`stm32_code_patch`、`stm32_ioc_inspect`、`stm32_ioc_plan`、`stm32_ioc_apply`、`stm32_ioc_verify`、`stm32_regs_read`、`stm32_watch`、`stm32_rtt`、`stm32_canvas`、`stm32_assets`、`stm32_cache`、`stm32_dfp`、`stm32_download`、`stm32_firmware_install`、`stm32_layout_fix`、`stm32_board_info`、`stm32_route_plan`、`stm32_sch_read`、`stm32_sch_pins`、`stm32_sch_check`、`stm32_sch_to_ioc`、`stm32_sch_review`。
 
-内置 registry 共注册 **66 个不重名工具**：STM32 的 16 个原生命名（现为兼容别名）+ 13 个 STM32 独有的公共名 + 25 个 STM32 专用名 = 54 个直接登记；ESP32 的 9 个原生入口 + 3 个共享公共路由 = 12 个。斜杠命令 `stm32-*` 仍保持原名称。命名表在 `src/providers/public-tools.ts`。
+内置 registry 共注册 **67 个不重名工具**：STM32 的 16 个原生命名（现为兼容别名）+ 13 个 STM32 独有的公共名 + 25 个 STM32 专用名 = 54 个直接登记；ESP32 的 10 个原生入口 + 3 个共享公共路由 = 13 个。斜杠命令 `stm32-*` 仍保持原名称。命名表在 `src/providers/public-tools.ts`。
 
 ### 共享路由如何选 provider
 

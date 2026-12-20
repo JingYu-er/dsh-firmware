@@ -42,6 +42,7 @@ const suites = [
   "provider-units.test.mjs",
   "public-router-units.test.mjs",
   "esp32-units.test.mjs",
+  "esp32-target-facts-units.test.mjs",
   "build-units.test.mjs",
   "backend-units.test.mjs",
   "cache-units.test.mjs",

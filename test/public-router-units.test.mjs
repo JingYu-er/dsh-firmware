@@ -144,8 +144,8 @@ test("内置 ESP32 声明 doctor/build/flash 公共映射；合并 schema 表达
   }
   const { ctx, tools } = captureHost();
   const activations = createBuiltinProviderRegistry().activate(instrumentContext(ctx));
-  assert.deepEqual(activations.map((item) => [item.providerId, item.tools.length]), [["stm32", 54], ["esp32", 12]]);
-  assert.equal(tools.size, 66);
+  assert.deepEqual(activations.map((item) => [item.providerId, item.tools.length]), [["stm32", 54], ["esp32", 13]]);
+  assert.equal(tools.size, 67);
   const doctor = tools.get("firmware_doctor");
   assert.deepEqual(doctor.parameters.properties[PUBLIC_ROUTER_SELECTOR].enum, ["stm32", "esp32"]);
   assert.deepEqual(doctor.parameters.properties.port.oneOf.map((branch) => branch.type), ["number", "string"]);

@@ -1,5 +1,26 @@
 # 更新日志
 
+## 0.3.0 — 2026-12-20
+
+### 新增
+
+- 新增第 10 个 ESP32 原生工具 `esp32_target_facts`：从已安装 ESP-IDF 的 `version.cmake`、`constants.py`、`toolchain-<target>.cmake`、`soc_caps.h`、`soc.h` 现场派生 target 事实。记录 IDF 版本、正式/预览名单、架构、工具链前缀、安全求值的数值宏、未求值表达式宏、成对地址区间、5 个源文件的字节数与 SHA-256、整体完整性摘要；按 `targets/<IDF版本>/<target>.json` 缓存，源变化、版本变化或缓存损坏时自动重建。
+- `esp32_probe` 用已安装 esptool 官方 `targets/*.py` 的 `CHIP_NAME` / `chip_name` 名称集合把实际芯片归一化为 IDF target，并保存证据与模块哈希；例如 `ESP32-D0WDQ6 → esp32`。未知、歧义或缺失 esptool 名称不按前缀猜，不把未知板卡默认归到经典 ESP32。
+- `esp32_doctor`、`esp32_project_info`、`esp32_build`、`esp32_flash` 增加只读一致性报告：工程 target 与官方事实、工程架构与 target 声明架构、真实板卡 target、工程 Flash 配置与实测容量。每项三态（pass / warning / unverified）；缺少事实/探测/配置如实未验证，板卡或容量不一致给出明确警告。报告不改工程配置、不阻止构建或烧录成功、不改变原 `ok` 判定。
+- 工程只读信息新增 `architecture`、`flashSize` 与来源，解析 `sdkconfig` 并回退 `sdkconfig.defaults`，注释行不算配置。`esp32_assets refresh` 仍刷新 IDF 元数据；`list` 同时展示版本化 target 事实，`verify` 校验摘要及当前源，`clear` 一并清理 ESP32 专属缓存。
+- 新增 `src/engine/esp32/target-facts.ts`、`consistency.ts` 与 8 项离线测试 `test/esp32-target-facts-units.test.mjs`；原生 ESP32 入口 9 → 10，激活工具数 12 → 13，总计 66 → 67 个不重名工具。旧 `stm32_*`、`esp32_*` 原有入口和共享路由保持兼容。
+
+### 范围
+
+- 读取官方 target 事实不是“全系列支持”。编译/下载/烧录仍由所安装的官方 ESP-IDF/esptool 完成；当前真机验收范围仍仅经典 ESP32-D0WDQ6 + Windows + 串口 ROM bootloader，其它 target 即使在 IDF 正式列表中也只提供派生事实与一致性提示，报告明确标注未实机验收。JTAG、配置事务、OTA 等仍未实现。
+- 内存区间仅来自 `soc.h` 的 `*_LOW` / `*_HIGH` 地址声明，不把它当全部可用 RAM/Flash 容量；宏表达式不执行、不估默认值。
+
+### 验收
+
+- 真机（2026-12-20，经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340 COM6，ESP-IDF v5.5.7）：真实 `esp32_target_facts` 派生 246 个数值宏、记录 7 个未求值表达式宏与 16 个地址区间，二次调用命中缓存；`esp32_assets verify` 通过（1 个板级事实、1 个 target 事实、IDF 元数据）；`esp32_probe` 记录 `target:"esp32"` 及 `esp32.py` 名称证据。
+- 真实公共链路 `firmware_doctor → esp32_probe → esp32_assets → firmware_build → firmware_flash → esp32_logs` 全通过；doctor/build/flash 的四项一致性均为 pass、`consistency.status:"consistent"`，增量构建 2.7 s、COM6 460800 校验烧录 7.4 s、5 s 收到 52 行含 ROM/应用启动日志。只验证了经典 ESP32。
+- `npm run build` 成功；`npm test`：123 个离线套件、1612 项通过、0 失败。`npm run test:pack` 全部通过；`npm run test:size`：包体 2560.3 KB / 解包 9543.4 KB / 380 个文件，护栏通过。
+
 ## 0.2.1 — 2026-12-20
 
 ### 新增

@@ -4,11 +4,11 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
+[![version](https://img.shields.io/badge/version-0.3.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
 `dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
-An experimental ESP32 provider adds nine `esp32_*` native tools for ESP-IDF environment detection/installation, board-fact caching, project creation/inspection, build, serial flashing and boot-log capture. The first hardware baseline is a classic ESP32 (ESP32-D0WDQ6, 4 MB flash, CH340). The shared `firmware_doctor`, `firmware_build` and `firmware_flash` entries now route by project facts to STM32 or ESP32, or accept an explicit `provider:"stm32"|"esp32"`; other shared entries and the full routing rules are documented in [Provider routing (Chinese)](docs/providers.md#共享路由如何选-provider). Other ESP32 families, JTAG debugging and configuration transactions are not claimed yet. See [ESP32 provider (Chinese)](docs/esp32.md).
+An experimental ESP32 provider adds ten `esp32_*` native tools for ESP-IDF environment detection/installation, board-fact caching, project creation/inspection, build, serial flashing and boot-log capture. Version 0.3.0 adds `esp32_target_facts`, which derives read-only facts from the installed IDF's version, target list, toolchain prefix, `soc_caps.h` and `soc.h`, with source hashes and an integrity digest cached per IDF version and target. `esp32_probe` normalizes the actual chip with the official names shipped by esptool. doctor/project_info/build/flash cross-check the project target, architecture, probed board target and configured Flash; missing evidence is reported as unverified and mismatches are warnings that neither rewrite configuration nor change the original operation's success result. Availability in an installed IDF does not imply hardware validation by this plugin. The first hardware baseline remains a classic ESP32 (ESP32-D0WDQ6, 4 MB flash, CH340). The shared `firmware_doctor`, `firmware_build` and `firmware_flash` entries route by project facts to STM32 or ESP32, or accept an explicit `provider:"stm32"|"esp32"`; other shared entries and the full routing rules are documented in [Provider routing (Chinese)](docs/providers.md#共享路由如何选-provider). Other ESP32 families, JTAG debugging and configuration transactions are not claimed yet. See [ESP32 provider (Chinese)](docs/esp32.md).
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -22,6 +22,7 @@ Within the supported range the same tools behave the same way from F1 to H7; for
 | Register names and bitfields | F1 |
 | Flash backends | probe-rs (CMSIS-DAP / DAPLink preferred), with OpenOCD / STM32CubeProgrammer fallback |
 | Device support packs | `stm32_dfp` downloads and caches CMSIS DFP per part (SVD / startup / flash algorithms) |
+| ESP32 (experimental) | Classic ESP32 + ESP-IDF v5.5.7 + serial; ten `esp32_*` tools. Official facts for other installed-IDF targets can be read, but those targets are not hardware-validated and no JTAG/debug support is claimed. |
 
 **中文:** [README.md](./README.md) · **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -61,7 +62,7 @@ dsh plugin --profile desktop add dsh-firmware
 
 `dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-firmware` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-firmware` prints `0.2.1`
+- Verify: `dsh plugin --profile desktop why dsh-firmware` prints `0.3.0`
 - Uninstall: `dsh plugin --profile desktop remove dsh-firmware`, then restart DSH
 - Web profile: replace `desktop` with `web`
 
@@ -71,10 +72,10 @@ Starting with 0.2.0, the repository, npm package and DSH plugin name are `dsh-fi
 
 ```powershell
 dsh plugin --profile desktop remove dsh-stm32
-dsh plugin --profile desktop add dsh-firmware@0.2.1
+dsh plugin --profile desktop add dsh-firmware@0.3.0
 ```
 
-The public identity migration from 0.2.0 remains compatible; **existing STM32 projects and user data need no migration**. Legacy `stm32_*` tools, `stm32-*` slash commands, `/dsh-stm32/api/*`, project metadata and cache paths, and `DSH_STM32_*` environment variables remain valid. Version 0.2.1 adds experimental ESP32 support, the Provider API and shared routing. Existing `dsh-firmware@0.2.0` installations can install `dsh-firmware@0.2.1` and then fully restart DSH. See the [changelog](CHANGELOG.md) for upgrade notes and changes.
+The public identity migration from 0.2.0 remains compatible; **existing STM32 projects and user data need no migration**. Legacy `stm32_*` tools, `stm32-*` slash commands, `/dsh-stm32/api/*`, project metadata and cache paths, and `DSH_STM32_*` environment variables remain valid. Version 0.3.0 adds cached official IDF target facts and project/board/Flash consistency checks on top of the experimental ESP32 support. Existing `dsh-firmware@0.2.1` installations can install `dsh-firmware@0.3.0` and then fully restart DSH. See the [changelog](CHANGELOG.md) for upgrade notes and changes.
 
 ### Add the toolchain
 
@@ -462,7 +463,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 1580 passing checks across all suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
+| `node test/run-units.mjs` | Offline unit tests: 1612 passing checks across all suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
 | `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |

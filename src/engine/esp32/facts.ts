@@ -27,6 +27,9 @@ export interface Esp32BoardFacts {
   readonly flash: Esp32FlashFacts | null;
   readonly probedAt: string;
   readonly source: { readonly port: string; readonly baud: number; readonly tool: string; readonly rawHash: string };
+  /** 由已安装 esptool 的官方名称集合归一化的 IDF target；旧缓存没有该字段。 */
+  readonly target?: string | null;
+  readonly targetEvidence?: { readonly source: "esptool"; readonly module: string; readonly alias: string; readonly sha256: string } | { readonly source: "none"; readonly error: string };
 }
 
 export interface EspIdfCatalogCache {
@@ -164,6 +167,7 @@ export function clearEsp32Cache(env: EnvRecord = process.env): { root: string; r
 export function formatBoardFacts(facts: Esp32BoardFacts): string[] {
   const lines = [
     facts.chip + (facts.revision === "" ? "" : " rev " + facts.revision) + " · MAC " + facts.mac,
+    ...(facts.target === undefined ? [] : [facts.target === null ? "IDF target：未能从已安装 esptool 的名称集合确定" : "IDF target：" + facts.target]),
     facts.crystal === "" ? "晶振频率：未报告" : "晶振：" + facts.crystal,
   ];
   if (facts.flash !== null) lines.push("Flash：" + facts.flash.sizeMb + " MB（Manufacturer " + facts.flash.manufacturer + ", Device " + facts.flash.device + "）");
