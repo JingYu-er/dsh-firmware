@@ -167,7 +167,7 @@ test("环境定位只接受实际 IDF 根；explicit 无效时 env.IDF_PATH 可�
 test("ESP32 工具定义名称唯一、schema 闭合并具备通用输出渲染；原生名不以 firmware_ 冒充", () => {
   const ctx = { tools: { register() {} }, subprocess: {}, get() {} };
   const defs = esp32ToolDefinitions(ctx);
-  assert.deepEqual(defs.map((tool) => tool.name), ["esp32_target_facts", "esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs"]);
+  assert.deepEqual(defs.map((tool) => tool.name), ["esp32_target_facts", "esp32_target_matrix", "esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs", "esp32_debug_session", "esp32_debug_eval", "esp32_debug_stop", "esp32_config", "esp32_project_ops", "esp32_partition", "esp32_ota_package", "esp32_crash_decode", "esp32_trace", "esp32_debug_watch"]);
   assert.equal(new Set(defs.map((tool) => tool.name)).size, defs.length);
   for (const tool of defs) {
     assert.equal(tool.name.startsWith("esp32_"), true);

@@ -33,7 +33,8 @@ export interface EspTargetFacts {
   readonly idfVersion: string;
   readonly idfRoot: string;
   readonly supportedByInstalledIdf: true;
-  readonly preview: false;
+  /** true 表示只出现在已安装 IDF 的 PREVIEW_TARGETS，不属于正式支持列表。 */
+  readonly preview: boolean;
   readonly architecture: string;
   readonly toolchainPrefix: string;
   readonly socCaps: Readonly<Record<string, number>>;
@@ -198,9 +199,7 @@ export function deriveEspTargetFacts(idfRootInput: string, target: string, now =
   const supported = parsePythonStringList(constantsText, "SUPPORTED_TARGETS");
   const previewTargets = parsePythonStringList(constantsText, "PREVIEW_TARGETS");
   if (supported.length === 0) issues.push("无法从 idf_py_actions/constants.py 解析 SUPPORTED_TARGETS");
-  else if (!supported.includes(target)) {
-    issues.push((previewTargets.includes(target) ? "preview target 不属于正式支持列表：" : "已安装 ESP-IDF 的正式支持列表不含 target：") + target + "；正式列表：" + supported.join(", "));
-  }
+  else if (!supported.includes(target) && !previewTargets.includes(target)) issues.push("已安装 ESP-IDF 的正式/预览列表均不含 target：" + target + "；正式列表：" + supported.join(", ") + "；预览列表：" + previewTargets.join(", "));
   const prefix = /set\s*\(\s*_CMAKE_TOOLCHAIN_PREFIX\s+([A-Za-z0-9_.-]+)\s*\)/u.exec(toolchainBuffer!.toString("utf8"))?.[1] ?? null;
   if (prefix === null) issues.push("无法从 toolchain-" + target + ".cmake 解析 _CMAKE_TOOLCHAIN_PREFIX");
   const architecture = prefix?.startsWith("xtensa-") ? "xtensa" : prefix?.startsWith("riscv") ? "riscv" : prefix?.split("-")[0] ?? null;
@@ -220,7 +219,7 @@ export function deriveEspTargetFacts(idfRootInput: string, target: string, now =
     idfVersion,
     idfRoot: root,
     supportedByInstalledIdf: true,
-    preview: false,
+    preview: !supported.includes(target) && previewTargets.includes(target),
     architecture,
     toolchainPrefix: prefix,
     socCaps: caps.values,
@@ -238,7 +237,7 @@ function validFactsShape(value: unknown): value is EspTargetFacts {
   const item = value as Partial<EspTargetFacts>;
   return item.schema === 1 && item.kind === "dsh-firmware.esp32.target-facts" && typeof item.target === "string" && typeof item.idfVersion === "string"
     && typeof item.idfRoot === "string" && typeof item.architecture === "string" && typeof item.toolchainPrefix === "string"
-    && item.socCaps !== null && typeof item.socCaps === "object" && Array.isArray(item.sources) && Array.isArray(item.memory)
+    && typeof item.preview === "boolean" && item.socCaps !== null && typeof item.socCaps === "object" && Array.isArray(item.sources) && Array.isArray(item.memory)
     && item.integrity !== null && typeof item.integrity === "object" && item.integrity.algorithm === "sha256" && typeof item.integrity.digest === "string";
 }
 

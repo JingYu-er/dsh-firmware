@@ -43,11 +43,11 @@ console.log(await registry.detectProject("D:/path/to/project"));
 
 ## ESP32 provider
 
-- `id: "esp32"`，`displayName: "Espressif ESP32"`，第一版只声明实际存在的 doctor/toolchain-install/project-create/build/flash/asset-cache/serial 能力。
+- `id: "esp32"`，`displayName: "Espressif ESP32"`，声明实际存在的 doctor/toolchain-install/project-create/build/flash/debug/register-read/watch/asset-cache/serial/firmware-package 能力；不声明图形化配置 `ioc`。
 - `detectProject` 只认引用 ESP-IDF `project.cmake` 的根 CMake 工程（有 sdkconfig 时置信度更高）；普通 CMake 不猜测。
-- 注册 10 个原生入口：`esp32_target_facts`、`esp32_env_install`、`esp32_doctor`、`esp32_probe`、`esp32_assets`、`esp32_project_create`、`esp32_project_info`、`esp32_build`、`esp32_flash`、`esp32_logs`。`esp32_target_facts` 从已安装 IDF 的官方源派生版本化事实，`esp32_probe` 用 esptool 官方名称集合归一化 target；doctor/project_info/build/flash 追加工程、板卡、架构与 Flash 一致性报告，警告不改变原操作成败。
-- `publicToolNames`：`esp32_doctor → firmware_doctor`、`esp32_build → firmware_build`、`esp32_flash → firmware_flash`；10 个 `esp32_*` 原生名全部保留为正式入口。
-- 只有确实实现的 doctor/build/flash 参与共享路由；调试、配置事务、OTA、项目导出等仍只由各自原生入口提供，不因 `detectProject` 能识别 ESP32 就冒充实现。
+- 注册 21 个原生入口：基础 11 项 `esp32_target_facts`、`esp32_target_matrix`、`esp32_env_install`、`esp32_doctor`、`esp32_probe`、`esp32_assets`、`esp32_project_create`、`esp32_project_info`、`esp32_build`、`esp32_flash`、`esp32_logs`；配置/分区/OTA 4 项 `esp32_config`、`esp32_project_ops`、`esp32_partition`、`esp32_ota_package`；调试 3 项 `esp32_debug_session`、`esp32_debug_eval`、`esp32_debug_stop`；观测 3 项 `esp32_crash_decode`、`esp32_trace`、`esp32_debug_watch`。逐项职责、默认安全语义和真实验收范围见 [ESP32 provider](esp32.md)。
+- `publicToolNames`：`esp32_doctor → firmware_doctor`、`esp32_build → firmware_build`、`esp32_flash → firmware_flash`、`esp32_debug_session → firmware_debug_session`、`esp32_debug_eval → firmware_debug_eval`、`esp32_debug_stop → firmware_debug_stop`；21 个 `esp32_*` 原生名全部保留为正式入口。
+- 只有确实实现且语义对齐的这 6 项参与共享路由；`esp32_trace`/`esp32_debug_watch` 不等同 STM32 RTT/wave 或硬件 watch，`esp32_debug_run` 尚不存在，项目导出也仍只有 STM32 实现，因此不声明这些公共入口。
 
 ## 公共工具名
 
@@ -57,7 +57,7 @@ console.log(await registry.detectProject("D:/path/to/project"));
 2. 原 `stm32_*`：兼容别名，描述明确标为旧名；直接调用 STM32 原生实现，不经过自动分派。
 3. 新 provider（ESP32）的 `esp32_*`：正式原生名，直接调用自己的实现；与 `firmware_*` 自动路由使用同一份底层定义。
 
-当前有 16 个公共名。其中 `firmware_doctor`、`firmware_build`、`firmware_flash` 被两家同时声明，变成共享路由；其余 13 个仍由 STM32 provider 单一声明（`firmware_serial` 的串口桥本身不依赖 STM32，但当前归属/文档入口仍是 STM32）：
+当前有 16 个公共名。其中 `firmware_doctor`、`firmware_build`、`firmware_flash`、`firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 被两家同时声明，变成共享路由；其余 10 个仍由 STM32 provider 单一声明（`firmware_serial` 的串口桥本身不依赖 STM32，但当前归属/文档入口仍是 STM32）：
 
 | 公共名 | 兼容旧名 / 原生入口 | 可自动分派 |
 | --- | --- | --- |
@@ -66,9 +66,9 @@ console.log(await registry.detectProject("D:/path/to/project"));
 | `firmware_build` | `stm32_build`、`esp32_build` | **stm32 / esp32** |
 | `firmware_flash` | `stm32_flash`、`esp32_flash` | **stm32 / esp32** |
 | `firmware_debug_run` | `stm32_debug_run` | 否，仅 STM32 |
-| `firmware_debug_session` | `stm32_debug_session` | 否，仅 STM32 |
-| `firmware_debug_eval` | `stm32_debug_eval` | 否，仅 STM32 |
-| `firmware_debug_stop` | `stm32_debug_stop` | 否，仅 STM32 |
+| `firmware_debug_session` | `stm32_debug_session`、`esp32_debug_session` | **stm32 / esp32** |
+| `firmware_debug_eval` | `stm32_debug_eval`、`esp32_debug_eval` | **stm32 / esp32** |
+| `firmware_debug_stop` | `stm32_debug_stop`、`esp32_debug_stop` | **stm32 / esp32** |
 | `firmware_serial` | `stm32_serial` | 否，通用串口桥直接调用 |
 | `firmware_wave` | `stm32_wave` | 否，仅 STM32 当前实现 |
 | `firmware_wave_action` | `stm32_wave_action` | 否，仅 STM32 当前实现 |
@@ -82,7 +82,7 @@ console.log(await registry.detectProject("D:/path/to/project"));
 
 `stm32_env_install`、`stm32_project_create`、`stm32_generate`、`stm32_code_patch`、`stm32_ioc_inspect`、`stm32_ioc_plan`、`stm32_ioc_apply`、`stm32_ioc_verify`、`stm32_regs_read`、`stm32_watch`、`stm32_rtt`、`stm32_canvas`、`stm32_assets`、`stm32_cache`、`stm32_dfp`、`stm32_download`、`stm32_firmware_install`、`stm32_layout_fix`、`stm32_board_info`、`stm32_route_plan`、`stm32_sch_read`、`stm32_sch_pins`、`stm32_sch_check`、`stm32_sch_to_ioc`、`stm32_sch_review`。
 
-内置 registry 共注册 **67 个不重名工具**：STM32 的 16 个原生命名（现为兼容别名）+ 13 个 STM32 独有的公共名 + 25 个 STM32 专用名 = 54 个直接登记；ESP32 的 10 个原生入口 + 3 个共享公共路由 = 13 个。斜杠命令 `stm32-*` 仍保持原名称。命名表在 `src/providers/public-tools.ts`。
+内置 registry 共注册 **78 个不重名工具**：STM32 的 16 个原生命名（现为兼容别名）+ 10 个 STM32 独有的公共名 + 25 个 STM32 专用名 = 51 个直接登记；ESP32 的 21 个原生入口 + 6 个共享公共路由 = 27 个。斜杠命令 `stm32-*` 仍保持原名称。命名表在 `src/providers/public-tools.ts`。
 
 ### 共享路由如何选 provider
 
@@ -91,7 +91,7 @@ console.log(await registry.detectProject("D:/path/to/project"));
 3. 已识别到工程但参数不属于该 provider 时直接报路由失败，不转而调用另一家。例如 ESP-IDF 工程上 `firmware_flash` 不传 `port` 会在启动任何烧录进程前被拒绝；给 ESP32 `firmware_doctor` 传数字 `port`（STM32 的 gdb 端口）也会被拒绝。
 4. 没有任何候选识别出工程时，才用参数形状判唯一兼容者（例如显式 `port:"COM6"` 只能是 ESP32）。若多家都兼容则稳定回退到首个声明者（内置为 STM32），保留旧版 `firmware_doctor {}` 等无工程用法。
 
-路由的工具描述与参数是各家 schema 的并集：同一约束共用；冲突用 `oneOf`（`firmware_doctor.port` 为 number 或 string，并在 description 保留各自含义）；必填只在所有候选都要求时保留。返回值保留选中 provider 的原生报告字段，只额外加 `provider`；数据仍写入各家原目录/缓存。路由调用记一次公共工具事件，不重复计原生事件。
+路由的工具描述与参数是各家 schema 的并集：同一约束共用；冲突用 `oneOf`（`firmware_doctor.port` 为 STM32 的 number 或 ESP32 的 string，并在 description 保留各自含义）；必填只在所有候选都要求时保留。返回值保留选中 provider 的原生报告字段，只额外加 `provider`；数据仍写入各家原目录/缓存。路由调用记一次公共工具事件，不重复计原生事件。
 
 ## 注册、冲突与卸载
 

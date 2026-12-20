@@ -8,7 +8,7 @@
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 已接入为**实验性支持**：当前 npm 发布版 0.2.1 提供 9 项 `esp32_*` 原生工具；main 上尚未发布的开发改动新增第 10 项 `esp32_target_facts`，尚未分配新版本号、没有发布到 npm。该工具从已安装 IDF 的版本、target、toolchain、`soc_caps.h` 与 `soc.h` 现场派生带源哈希和完整性摘要的只读事实，缓存按 IDF 版本/target 隔离；`esp32_probe` 用已安装 esptool 的官方名称集合归一化 target。doctor/project_info/build/flash 会核对工程 target、架构、实际板卡 target 与 Flash 配置，缺证据标为未验证，不一致只提示（不自动改配置、不改变原操作成败）。这些事实不把“IDF 支持某 target”冒充“本插件已实机验收”。第一版真机验收对象仍是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。共享入口 `firmware_doctor`、`firmware_build`、`firmware_flash` 会按工程事实自动分派到 STM32 或 ESP32，也可用 `provider:"stm32"|"esp32"` 显式指定；其余共享能力是否可用仍以 [Provider 路由说明](docs/providers.md#共享路由如何选-provider) 为准。其它 ESP32 系列、JTAG 调试与配置事务尚未完成。详见 [ESP32 provider](docs/esp32.md)。
+ESP32 provider 是**实验性支持**：npm 已发布 0.2.1 只有 9 项原生工具；main 上尚未发布、**仍未分配新版本号**的开发改动扩展到 21 项，不从 npm 安装即得到。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340 COM6（ESP-IDF v5.5.7，已真机建工程、编译、460800 校验烧录与采集启动日志）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；未用真实 JTAG 探针验证调试，也不把官方支持/编译通过冒充实机验收。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -22,7 +22,7 @@ ESP32 provider 已接入为**实验性支持**：当前 npm 发布版 0.2.1 提�
 | 寄存器名与位域 | F1 |
 | 烧录后端 | probe-rs（CMSIS-DAP / DAPLink 优先）与 OpenOCD / STM32CubeProgrammer 回退 |
 | 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法） |
-| ESP32（实验性） | 经典 ESP32 + ESP-IDF v5.5.7 + 串口；10 项 `esp32_*` 工具，可读已安装 IDF 其它 target 的官方事实，但不声明它们已实机验收或可用 JTAG/调试 |
+| ESP32（实验性） | 已发布0.2.1：经典ESP32串口基线+9项工具。main未发布：21项工具、10正式+2预览target官方事实与编译、配置/分区/OTA、OpenOCD/GDB与观测；实机仍仅经典ESP32 |
 
 **English:** [README_EN.md](./README_EN.md) · **更新日志：** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -75,7 +75,7 @@ dsh plugin --profile desktop remove dsh-stm32
 dsh plugin --profile desktop add dsh-firmware@0.2.1
 ```
 
-0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在 ESP32 上加入实验性支持、Provider API 与共享路由。main 上另有尚未发布的 IDF target 官方事实缓存与工程/板卡/Flash 一致性核对；它们不属于 npm 0.2.1，版本号仍未提升。升级与变更详情见 [更新日志](CHANGELOG.md)。
+0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在 ESP32 上加入实验性支持、Provider API 与共享路由；main 的 ESP32 全型号/调试/配置等扩展仍未发布、版本号未提升。升级与变更详情见 [更新日志](CHANGELOG.md)。
 
 ### 补齐工具链
 
@@ -495,7 +495,7 @@ source [find target/stm32f1x.cfg]
 | 命令 | 作用 |
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
-| `node test/run-units.mjs` | 离线单测：全部套件共 1612 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
+| `node test/run-units.mjs` | 离线单测：126 套件、1670 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
 | `node .dsh-stm32/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |

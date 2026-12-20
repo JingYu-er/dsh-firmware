@@ -45,8 +45,12 @@ const capabilities: readonly FirmwareCapability[] = [
   "project-create",
   "build",
   "flash",
+  "debug",
+  "register-read",
+  "watch",
   "asset-cache",
   "serial",
+  "firmware-package",
 ];
 
 export const esp32Provider: FirmwareProvider = {
@@ -54,7 +58,7 @@ export const esp32Provider: FirmwareProvider = {
   id: ESP32_PROVIDER_ID,
   displayName: "Espressif ESP32",
   vendor: "Espressif Systems",
-  description: "ESP-IDF 工具链检测/安装、工程创建、构建、串口烧录与板级事实缓存。首批为经典 ESP32。",
+  description: "ESP-IDF 工具链检测/安装、全型号事实矩阵、工程创建与构建、分区/配置/OTA、串口日志、OpenOCD/GDB 调试与崩溃分析。DebugSession/Eval/Stop 已接入共享路由；其它实验性硬件能力仍以实际探针与验收为准。",
   capabilities,
   publicToolNames: ESP32_PUBLIC_TOOL_NAMES,
   detectProject: detectEsp32Project,

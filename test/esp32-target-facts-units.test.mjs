@@ -23,6 +23,7 @@ import {
 } from "../lib/engine/esp32/target-facts.js";
 import { inspectEsp32Project } from "../lib/engine/esp32/project.js";
 import { assessEsp32Consistency, formatEsp32Consistency, pluginValidatedEspTarget } from "../lib/engine/esp32/consistency.js";
+import { compilerExecutableCandidates, discoverEspTargetCatalog, espTargetListing, formatEspTargetCatalog } from "../lib/engine/esp32/target-catalog.js";
 import { esp32ToolDefinitions } from "../lib/tools/esp32.js";
 import { clearEsp32Cache, writeIdfCatalog } from "../lib/engine/esp32/facts.js";
 
@@ -87,7 +88,7 @@ test("soc_caps / soc.h 解析保留官方数值与地址区间，不执行未知
   assert.deepEqual(regions.map((item) => [item.name, item.start, item.end, item.sizeBytes]), [["DRAM", 0x3ffae000, 0x40000000, 0x52000], ["IRAM", 0x40080000, 0x400aa000, 0x2a000]]);
 });
 
-test("从合成官方 IDF 源派生 target 事实：仅正式 target、带版本/架构/全部源哈希/完整性摘要；缺失或 preview 拒绝且不套经典 esp32", (t) => {
+test("从合成官方 IDF 源派生 target 事实：正式与预览标记准确、带版本/架构/源哈希/完整性摘要；未知目标或缺失源拒绝且不套经典 esp32", (t) => {
   const root = idfFixture();
   const missing = idfFixture({ noCaps: true });
   t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(missing, { recursive: true, force: true }); });
@@ -110,13 +111,40 @@ test("从合成官方 IDF 源派生 target 事实：仅正式 target、带版本
   const again = deriveEspTargetFacts(root, "esp32", new Date("2026-12-20T01:02:03.000Z"));
   assert.deepEqual(again.facts, facts, "同样源与生成时间得到确定性摘要");
   const preview = deriveEspTargetFacts(root, "esp32s3");
-  assert.equal(preview.ok, false);
-  assert.match(preview.error, /preview target 不属于正式支持列表：esp32s3/u);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.facts.preview, true);
+  assert.equal(preview.facts.architecture, "riscv");
+  assert.equal(facts.preview, false);
   const unknown = deriveEspTargetFacts(root, "esp32h9");
   assert.equal(unknown.ok, false);
   assert.match(unknown.error, /事实源不完整/u);
+  for (const relative of ["tools/cmake/toolchain-esp32s3.cmake", "components/soc/esp32s3/include/soc/soc_caps.h", "components/soc/esp32s3/include/soc/soc.h"]) {
+    put(root, relative.replace("esp32s3", "esp32h9"), readFileSync(join(root, ...relative.split("/")), "utf8"));
+  }
+  const unlisted = deriveEspTargetFacts(root, "esp32h9");
+  assert.equal(unlisted.ok, false);
+  assert.match(unlisted.error, /正式\/预览列表均不含 target：esp32h9/u);
   assert.equal(deriveEspTargetFacts(missing, "esp32").ok, false);
   assert.equal(deriveEspTargetFacts(root, "../esp32").ok, false);
+});
+
+test("型号矩阵从官方列表/target 文件动态发现：正式与预览、架构、工具链候选、不把预览或 IDF 支持当实机验收", (t) => {
+  const root = idfFixture();
+  const home = mkdtempSync(join(tmpdir(), "dsh-esp32-catalog-"));
+  put(home, "bin/riscv32-esp-elf-gcc.exe", "fixture compiler");
+  t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
+  assert.equal(espTargetListing(root, "esp32"), "supported");
+  assert.equal(espTargetListing(root, "esp32s3"), "preview");
+  assert.equal(espTargetListing(root, "mystery"), "unknown");
+  assert.deepEqual(compilerExecutableCandidates("riscv", "riscv32-esp-elf-"), ["riscv32-esp-elf-gcc.exe", "riscv32-esp-elf-gcc"]);
+  const discovered = discoverEspTargetCatalog(root, { PATH: join(home, "bin") });
+  assert.equal(discovered.ok, true);
+  assert.deepEqual(discovered.catalog.preview, ["esp32s3"], "Linux 主机预览不是可探测 MCU target");
+  assert.deepEqual(discovered.catalog.nonHardwareTargets, ["linux"]);
+  assert.deepEqual(discovered.catalog.entries.map((item) => [item.target, item.preview, item.architecture, item.compilerAvailable]), [["esp32", false, "xtensa", false], ["esp32s3", true, "riscv", true]]);
+  assert.deepEqual(discovered.catalog.validatedTargets, ["esp32"]);
+  assert.equal(discovered.catalog.entries.find((item) => item.target === "esp32s3").hardwareValidated, false);
+  assert.match(formatEspTargetCatalog(discovered.catalog).join("\n"), /官方列表说明 IDF 是否定义该 target，不代表本插件已实机验收/u);
 });
 
 test("target 缓存按 IDF 版本/target 分文件；命中、源变更自动重建、篡改检测与 clear 清理成立", (t) => {

@@ -8,7 +8,7 @@
 
 `dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
-An experimental ESP32 provider ships nine `esp32_*` native tools in the published 0.2.1 package. The unreleased main-branch work, still without a new version number or npm release, adds a tenth tool `esp32_target_facts`, which derives read-only facts from the installed IDF's version, target list, toolchain prefix, `soc_caps.h` and `soc.h`, with source hashes and an integrity digest cached per IDF version and target. `esp32_probe` normalizes the actual chip with the official names shipped by esptool. doctor/project_info/build/flash cross-check the project target, architecture, probed board target and configured Flash; missing evidence is reported as unverified and mismatches are warnings that neither rewrite configuration nor change the original operation's success result. Availability in an installed IDF does not imply hardware validation by this plugin. The first hardware baseline remains a classic ESP32 (ESP32-D0WDQ6, 4 MB flash, CH340). The shared `firmware_doctor`, `firmware_build` and `firmware_flash` entries route by project facts to STM32 or ESP32, or accept an explicit `provider:"stm32"|"esp32"`; other shared entries and the full routing rules are documented in [Provider routing (Chinese)](docs/providers.md#共享路由如何选-provider). Other ESP32 families, JTAG debugging and configuration transactions are not claimed yet. See [ESP32 provider (Chinese)](docs/esp32.md).
+The experimental ESP32 provider has nine native tools in the published 0.2.1 package. Unreleased main-branch work, **still without a new version number or npm release**, expands it to 21 tools: an official target matrix including preview targets, `sdkconfig` text transactions, partition planning and OTA manifest/image verification, OpenOCD/GDB debugging, serial/apptrace observation, short-lived variable/register sampling, and Xtensa/RISC-V crash symbolication. In addition to doctor/build/flash, `firmware_debug_session`, `firmware_debug_eval` and `firmware_debug_stop` now route by project facts or explicit `provider:"stm32"|"esp32"`. Hardware evidence remains limited to the classic ESP32-D0WDQ6 rev v1.1, 4 MB flash and CH340 COM6 running ESP-IDF v5.5.7. Deliberately excluded: graphical `.ioc`-style configuration, Flash encryption, secure boot and eFuse writes. Debug attachment on a physical JTAG probe has not been hardware-validated, and official support or a successful compile is not presented as board validation. See [ESP32 provider (Chinese)](docs/esp32.md) and [Provider routing (Chinese)](docs/providers.md#共享路由如何选-provider).
 
 Within the supported range the same tools behave the same way from F1 to H7; for an unsupported family or capability the call states what is missing instead of returning a guessed result.
 
@@ -22,7 +22,7 @@ Within the supported range the same tools behave the same way from F1 to H7; for
 | Register names and bitfields | F1 |
 | Flash backends | probe-rs (CMSIS-DAP / DAPLink preferred), with OpenOCD / STM32CubeProgrammer fallback |
 | Device support packs | `stm32_dfp` downloads and caches CMSIS DFP per part (SVD / startup / flash algorithms) |
-| ESP32 (experimental) | Classic ESP32 + ESP-IDF v5.5.7 + serial; ten `esp32_*` tools. Official facts for other installed-IDF targets can be read, but those targets are not hardware-validated and no JTAG/debug support is claimed. |
+| ESP32 (experimental) | Published 0.2.1 baseline: classic ESP32 serial + 9 tools. Unreleased main: 21 tools, official facts/build for 10 stable + 2 preview targets, config/partition/OTA, OpenOCD/GDB and observation; hardware validation remains classic ESP32 only. |
 
 **中文:** [README.md](./README.md) · **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -75,7 +75,7 @@ dsh plugin --profile desktop remove dsh-stm32
 dsh plugin --profile desktop add dsh-firmware@0.2.1
 ```
 
-The public identity migration from 0.2.0 remains compatible; **existing STM32 projects and user data need no migration**. Legacy `stm32_*` tools, `stm32-*` slash commands, `/dsh-stm32/api/*`, project metadata and cache paths, and `DSH_STM32_*` environment variables remain valid. Version 0.2.1 adds experimental ESP32 support, the Provider API and shared routing. Unreleased main-branch changes add cached official IDF target facts and project/board/Flash consistency checks, without a version bump; they are not part of npm 0.2.1. See the [changelog](CHANGELOG.md) for upgrade notes and changes.
+The public identity migration from 0.2.0 remains compatible; **existing STM32 projects and user data need no migration**. Legacy `stm32_*` tools, `stm32-*` slash commands, `/dsh-stm32/api/*`, project metadata and cache paths, and `DSH_STM32_*` environment variables remain valid. Version 0.2.1 adds experimental ESP32 support, the Provider API and shared routing. Unreleased main-branch changes add the broader ESP32 matrix, debugging, configuration and deployment workflows without a version bump; they are not part of npm 0.2.1. See the [changelog](CHANGELOG.md) for upgrade notes and changes.
 
 ### Add the toolchain
 
@@ -463,7 +463,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 1612 passing checks across all suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
+| `node test/run-units.mjs` | Offline unit tests: 1670 passing checks across 126 suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
 | `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |

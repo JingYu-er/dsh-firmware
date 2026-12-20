@@ -16,6 +16,7 @@ import { debugSessions } from "./engine/debug-session.js";
 import { stopRtt } from "./engine/rtt.js";
 import { cleanupSerialOnTurnEnd, closeSerial } from "./engine/serial.js";
 import { registerStm32Skill } from "./skill/stm32-workflow.js";
+import { disposeEsp32DebugSessions } from "./tools/esp32-debug.js";
 import { setAssistRuntime, type AssistLlm, type AssistModelRoute } from "./engine/assist.js";
 import { registerWebRoutes } from "./engine/web-routes.js";
 import { setSessionWorkspaceResolver } from "./engine/web-api.js";
@@ -177,6 +178,7 @@ export function apply(ctx: DshContext): void {
       // persist=true 的会话由 cleanupSerialOnTurnEnd 自己判断并保留（顺带扫死会话目录）。
       // 这里 catch 掉异常：收尾失败不该让宿主事件处理器抛错。
       void cleanupSerialOnTurnEnd({}).catch(() => undefined);
+      void disposeEsp32DebugSessions("turn/end：本轮输出结束，释放 ESP32 OpenOCD/GDB").catch(() => undefined);
     });
     ctx.on("session/disposed", () => {
       stopChannelTaps();
@@ -185,6 +187,7 @@ export function apply(ctx: DshContext): void {
       void debugSessions.stop("session/disposed");
       // 会话已不存在，persist=true 的串口同样不保留（该串口没有下一个 turn 可复用）。
       void closeSerial({}).catch(() => undefined);
+      void disposeEsp32DebugSessions("session/disposed").catch(() => undefined);
     });
     ctx.on("dispose", () => {
       stopChannelTaps();
@@ -193,6 +196,7 @@ export function apply(ctx: DshContext): void {
       void monitorService.stop("插件卸载");
       void debugSessions.stop("插件卸载");
       void closeSerial({}).catch(() => undefined);
+      void disposeEsp32DebugSessions("插件卸载").catch(() => undefined);
       for (const activation of activations) activation.dispose();
     });
   }

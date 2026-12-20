@@ -31,6 +31,9 @@ export const ESP32_PUBLIC_TOOL_NAMES: Readonly<Record<string, string>> = Object.
   esp32_doctor: "firmware_doctor",
   esp32_build: "firmware_build",
   esp32_flash: "firmware_flash",
+  esp32_debug_session: "firmware_debug_session",
+  esp32_debug_eval: "firmware_debug_eval",
+  esp32_debug_stop: "firmware_debug_stop",
 });
 
 /** STM32 公共名 → 旧名反查；保留导出以兼容旧消费者，不代表其他 provider 的映射。 */

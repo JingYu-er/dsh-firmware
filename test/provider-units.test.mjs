@@ -67,9 +67,14 @@ test("内置 registry 声明 STM32 与 ESP32 两个 provider，能力按真实�
   assert.ok(providers[1].capabilities.includes("build"));
   assert.ok(providers[1].capabilities.includes("toolchain-install"));
   assert.equal(providers[1].capabilities.includes("ioc"), false);
-  assert.equal(providers[1].capabilities.includes("debug"), false, "ESP32 JTAG 调试尚未实现，不得虚报");
+  assert.equal(providers[1].capabilities.includes("debug"), true, "ESP32 OpenOCD/GDB 调试三件套已实现");
+  assert.equal(providers[1].capabilities.includes("firmware-package"), true);
+  assert.equal(providers[1].capabilities.includes("ioc"), false, "无图形 ESP-IDF 工程不虚报 STM32 图形配置能力");
   assert.equal(providers[0].publicToolNames?.stm32_doctor, "firmware_doctor");
-  assert.deepEqual(providers[1].publicToolNames, { esp32_doctor: "firmware_doctor", esp32_build: "firmware_build", esp32_flash: "firmware_flash" });
+  assert.deepEqual(providers[1].publicToolNames, {
+    esp32_doctor: "firmware_doctor", esp32_build: "firmware_build", esp32_flash: "firmware_flash",
+    esp32_debug_session: "firmware_debug_session", esp32_debug_eval: "firmware_debug_eval", esp32_debug_stop: "firmware_debug_stop",
+  });
   assert.equal(registry.get("stm32")?.apiVersion, 1);
   assert.equal(registry.get("esp32")?.apiVersion, 1);
 });
@@ -135,16 +140,16 @@ test("公共名与 STM32 专用名互斥且完整覆盖 41 个原生工具", asy
   }
 });
 
-test("registry 暴露 16 个 firmware_* 与旧别名、10 个 ESP32 原生工具；3 个同名公共入口为共享路由", () => {
+test("registry 暴露 16 个 firmware_* 与旧别名、21 个 ESP32 原生工具；6 个同名公共入口为共享路由", () => {
   const { ctx, tools } = captureHost();
   const activations = createBuiltinProviderRegistry().activate(instrumentContext(ctx));
   assert.equal(activations.length, 2);
   assert.equal(activations[0].providerId, "stm32");
   assert.equal(activations[1].providerId, "esp32");
-  assert.equal(activations[0].tools.length, 54, "STM32：13 个独有公共名 + 16 个原生别名 + 25 个专用名");
-  assert.equal(activations[1].tools.length, 13, "ESP32：10 个原生工具 + 3 个共享公共路由");
-  assert.equal(tools.size, 67);
-  const esp32Names = ["esp32_target_facts", "esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs"];
+  assert.equal(activations[0].tools.length, 51, "STM32：10 个独有公共名 + 16 个原生别名 + 25 个专用名");
+  assert.equal(activations[1].tools.length, 27, "ESP32：21 个原生工具 + 6 个共享公共路由");
+  assert.equal(tools.size, 78);
+  const esp32Names = ["esp32_target_facts", "esp32_target_matrix", "esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs", "esp32_debug_session", "esp32_debug_eval", "esp32_debug_stop", "esp32_config", "esp32_project_ops", "esp32_partition", "esp32_ota_package", "esp32_crash_decode", "esp32_trace", "esp32_debug_watch"];
   for (const name of esp32Names) assert.equal(tools.has(name), true, "缺少 ESP32 工具：" + name);
   for (const [legacy, publicName] of Object.entries(STM32_PUBLIC_TOOL_NAMES)) {
     const current = tools.get(publicName);
@@ -154,7 +159,7 @@ test("registry 暴露 16 个 firmware_* 与旧别名、10 个 ESP32 原生工具
     assert.ok(!current.description.includes(legacy), publicName + " 描述不应仍把旧名当主名称");
     assert.ok(alias.description.startsWith("旧工具名 " + legacy), legacy + " 应明确标为兼容别名");
     assert.ok(alias.description.includes(publicName));
-    if (Object.hasOwn(STM32_PUBLIC_TOOL_NAMES, legacy) && ["firmware_doctor", "firmware_build", "firmware_flash"].includes(publicName)) {
+    if (Object.hasOwn(STM32_PUBLIC_TOOL_NAMES, legacy) && ["firmware_doctor", "firmware_build", "firmware_flash", "firmware_debug_session", "firmware_debug_eval", "firmware_debug_stop"].includes(publicName)) {
       assert.deepEqual(current.parameters.properties.provider.enum, ["stm32", "esp32"]);
       assert.ok(current.description.includes("跨芯片公共入口"));
     } else {
@@ -170,8 +175,8 @@ test("registry 暴露 16 个 firmware_* 与旧别名、10 个 ESP32 原生工具
   }
   for (const activation of activations) activation.dispose();
   assert.equal(tools.size, 0);
-  assert.equal(activations[0].tools.length, 54);
-  assert.equal(activations[1].tools.length, 13);
+  assert.equal(activations[0].tools.length, 51);
+  assert.equal(activations[1].tools.length, 27);
 });
 
 test("别名调用真实逻辑：公共名加载手册缓存，旧名得到同一结果", async () => {

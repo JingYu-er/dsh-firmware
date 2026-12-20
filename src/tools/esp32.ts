@@ -54,6 +54,10 @@ import {
   readEspTargetFactsCache,
   resolveEsptoolChipTarget,
 } from "../engine/esp32/target-facts.js";
+import { compilerExecutableCandidates, discoverEspTargetCatalog, espTargetListing, formatEspTargetCatalog } from "../engine/esp32/target-catalog.js";
+import { esp32DebugToolDefinitions } from "./esp32-debug.js";
+import { esp32ProjectToolDefinitions } from "./esp32-project-tools.js";
+import { esp32ObservabilityToolDefinitions } from "./esp32-observability.js";
 import {
   assessEsp32Consistency,
   boardFactsToObserved,
@@ -214,6 +218,8 @@ function esp32DoctorTool(ctx: DshContext): ToolDefinition {
       exitCode: null, timedOut: false, aborted: false, spawnError: error instanceof Error ? error.message : String(error), stdout: "", stderr: "", signal: null, display: "idf.py --version",
     }));
     const tools: Record<string, unknown> = {};
+    const inlineTargetFacts = deriveEspTargetFacts(found.root, target);
+    const inlineListing = espTargetListing(found.root, target);
     if (python !== null) {
       const esptool = await runInIdfEnvironment(ctx, env, [python, "-m", "esptool", "version"], found.root, 30_000, exec.signal);
       tools["esptool"] = {
@@ -221,7 +227,9 @@ function esp32DoctorTool(ctx: DshContext): ToolDefinition {
         path: findExecutableInPath(env, ["esptool.exe", "esptool.py", "esptool.cmd"]),
         version: cleanOutput(esptool.stdout + "\n" + esptool.stderr).trim().split(/\r?\n/u)[0] ?? "",
       };
-      const compilerNames = target === "esp32" ? ["xtensa-esp32-elf-gcc.exe", "xtensa-esp-elf-gcc.exe"] : ["xtensa-esp32s3-elf-gcc.exe", "xtensa-esp32s2-elf-gcc.exe", "riscv32-esp-elf-gcc.exe", "xtensa-esp-elf-gcc.exe"];
+      const compilerNames = inlineTargetFacts.ok
+        ? compilerExecutableCandidates(inlineTargetFacts.facts.architecture, inlineTargetFacts.facts.toolchainPrefix)
+        : [];
       tools["compiler"] = findExecutableInPath(env, compilerNames);
     } else {
       tools["esptool"] = { ok: false, path: null, version: "" };
@@ -255,6 +263,7 @@ function esp32DoctorTool(ctx: DshContext): ToolDefinition {
       "IDF：" + found.root + "（" + found.source + "）",
       versionText === "" ? "idf.py --version：无输出" : versionText.split(/\r?\n/u).slice(0, 2).join(" / "),
       "Python：" + (python ?? "缺失（IDF_PYTHON_ENV_PATH 未指向可用环境）"),
+      "目标范围：" + target + " · " + (inlineListing === "preview" ? "预览（PREVIEW_TARGETS；需 --preview）" : inlineListing === "supported" ? "正式" : "未在已安装 IDF 中列出") + " · 架构 " + (inlineTargetFacts.ok ? inlineTargetFacts.facts.architecture : "未知"),
       "esptool：" + String((tools["esptool"] as { version?: string }).version ?? "缺失"),
       "编译器：" + (tools["compiler"] === null ? "未找到适合 " + target + " 的 gcc" : String(tools["compiler"])),
       "CMake：" + (tools["cmake"] === null ? "未找到" : String(tools["cmake"])) + " · Ninja：" + (tools["ninja"] === null ? "未找到" : String(tools["ninja"])),
@@ -262,13 +271,12 @@ function esp32DoctorTool(ctx: DshContext): ToolDefinition {
     let consistency: Esp32ConsistencyReport;
     if (projectInfo !== null) {
       const observed = observedBoard !== null ? [observedBoard] : readBoardFacts().entries.map((item) => boardFactsToObserved(item, "cache"));
-      consistency = consistencyFor(found.root, projectInfo, observed, deriveEspTargetFacts(found.root, target));
+      consistency = consistencyFor(found.root, projectInfo, observed, inlineTargetFacts);
       lines.push(...formatEsp32Consistency(consistency));
     } else if (observedBoard !== null) {
-      const inlineFacts = deriveEspTargetFacts(found.root, target);
       consistency = assessEsp32Consistency({
         projectTarget: target, projectArchitecture: null, configuredFlashSize: null,
-        targetFacts: inlineFacts.ok ? inlineFacts.facts : null, targetFactsError: inlineFacts.ok ? null : inlineFacts.error,
+        targetFacts: inlineTargetFacts.ok ? inlineTargetFacts.facts : null, targetFactsError: inlineTargetFacts.ok ? null : inlineTargetFacts.error,
         observedBoards: [observedBoard],
       });
       lines.push(...formatEsp32Consistency(consistency));
@@ -288,6 +296,9 @@ function esp32DoctorTool(ctx: DshContext): ToolDefinition {
       ok,
       error: ok ? "" : "ESP-IDF 环境不完整",
       target,
+      targetListing: inlineListing,
+      preview: inlineListing === "preview",
+      architecture: inlineTargetFacts.ok ? inlineTargetFacts.facts.architecture : null,
       idf: { root: found.root, source: found.source, version: versionText.split(/\r?\n/u)[0] ?? "", versionFile: espIdfVersionText(found.root), ok: idfOk },
       python,
       tools,
@@ -469,7 +480,7 @@ function esp32TargetFactsTool(ctx: DshContext): ToolDefinition {
       const counts = [["GPIO", "SOC_GPIO_PIN_COUNT"], ["UART", "SOC_UART_NUM"], ["I2C", "SOC_I2C_NUM"]].flatMap(([label, macro]) => macro !== undefined && caps[macro] !== undefined ? [label + " " + caps[macro]] : []);
       const wireless = [["SOC_WIFI_SUPPORTED", "Wi-Fi"], ["SOC_BT_SUPPORTED", "Bluetooth"], ["SOC_IEEE802154_SUPPORTED", "IEEE 802.15.4"]].flatMap(([macro, label]) => macro !== undefined && caps[macro] === 1 ? [label] : []);
       const lines = [
-        "ESP32 target 事实：" + target + " · IDF " + facts.idfVersion + " · " + facts.architecture + " · " + facts.toolchainPrefix,
+        "ESP32 target 事实：" + target + " · IDF " + facts.idfVersion + " · " + facts.architecture + " · " + facts.toolchainPrefix + (facts.preview ? " · 预览 target（不属于正式支持列表）" : ""),
         "来源：已安装的官方 ESP-IDF target/SoC 源文件（" + facts.sources.length + " 个文件，均记录 SHA-256）。这是编译期声明，不代表 dsh-firmware 已实机验收该芯片。",
         ...(cpuParts.length > 0 ? ["CPU：" + cpuParts.join(" · ")] : []),
         ...(counts.length > 0 ? ["资源计数：" + counts.join(" · ")] : []),
@@ -517,10 +528,13 @@ function esp32ProjectCreateTool(ctx: DshContext): ToolDefinition {
     }
     const resolved = await resolveIdfWithEnvironment(ctx, args.idfPath, exec);
     if (!resolved.ok) return result("ESP-IDF 环境不可用：" + resolved.error, { ok: false, error: resolved.error });
+    const listing = espTargetListing(resolved.location.root, target);
+    if (listing === "unknown") return result("已安装 ESP-IDF 的正式与预览 target 列表均不含 " + target + "，不会创建错误目标工程。", { ok: false, error: "未知 target", target, projectDir });
+    const previewFlags = listing === "preview" ? ["--preview"] : [];
     const parent = resolve(projectDir, "..");
     mkdirSync(parent, { recursive: true });
     const started = Date.now();
-    const created = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, ["create-project", "-p", projectDir, name], { cwd: parent, timeoutMs: 90_000, signal: exec.signal });
+    const created = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "create-project", "-p", projectDir, name], { cwd: parent, timeoutMs: 90_000, signal: exec.signal });
     if (created.exitCode !== 0) {
       return result("idf.py create-project 失败。\n" + outputTail(created.stdout, created.stderr, 18).join("\n"), {
         ok: false, error: created.spawnError ?? "create-project 失败", exitCode: created.exitCode, projectDir,
@@ -531,11 +545,11 @@ function esp32ProjectCreateTool(ctx: DshContext): ToolDefinition {
       if (!/^(1|2|4|8|16|32|64|128)MB$/u.test(flashSize)) return result("flashSize 必须是 1/2/4/8/16/32/64/128 MB，例如 4MB。", { ok: false, error: "非法 flashSize", projectDir });
       writeFileSync(join(projectDir, "sdkconfig.defaults"), "# Set from the board fact observed by esp32_probe.\nCONFIG_ESPTOOLPY_FLASHSIZE_" + flashSize + "=y\n", "utf8");
     }
-    const configured = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, ["set-target", target], { cwd: projectDir, timeoutMs: 120_000, signal: exec.signal });
+    const configured = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "set-target", target], { cwd: projectDir, timeoutMs: 240_000, signal: exec.signal });
     const info = inspectEsp32Project(projectDir);
     const ok = configured.exitCode === 0 && info.idfProject && info.target === target;
     return result(ok ? "已创建 ESP-IDF 工程并设置目标 " + target + "：" + projectDir : "项目文件已创建，但 set-target 未完成。\n" + outputTail(configured.stdout, configured.stderr, 18).join("\n"), {
-      ok, error: ok ? "" : configured.spawnError ?? "set-target 未完成", projectDir, name, target, flashSize: flashSize ?? null, info, exitCode: configured.exitCode, diagnostics: parseEspBuildDiagnostics(configured.stdout + "\n" + configured.stderr), durationMs: Date.now() - started,
+      ok, error: ok ? "" : configured.spawnError ?? "set-target 未完成", projectDir, name, target, listing, preview: listing === "preview", flashSize: flashSize ?? null, info, exitCode: configured.exitCode, diagnostics: parseEspBuildDiagnostics(configured.stdout + "\n" + configured.stderr), durationMs: Date.now() - started,
     });
   },
   };
@@ -608,14 +622,16 @@ function esp32BuildTool(ctx: DshContext): ToolDefinition {
     if (!info.idfProject) return result("未识别为 ESP-IDF 工程：" + projectDir + "（需要根 CMakeLists.txt 的 project.cmake）", { ok: false, error: "不是 ESP-IDF 工程", projectDir });
     const resolved = await resolveIdfWithEnvironment(ctx, args.idfPath, exec);
     if (!resolved.ok) return result("ESP-IDF 环境不可用：" + resolved.error, { ok: false, error: resolved.error, projectDir });
+    const listing = info.target === null ? "unknown" : espTargetListing(resolved.location.root, info.target);
+    const previewFlags = listing === "preview" ? ["--preview"] : [];
     const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 10_000 ? Math.min(args.timeoutMs, 1_800_000) : 900_000;
     const started = Date.now();
     let cleanOutcome: Awaited<ReturnType<typeof runIdfPy>> | null = null;
     if (args.clean === true) {
-      cleanOutcome = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, ["fullclean"], { cwd: projectDir, timeoutMs: 120_000, signal: exec.signal });
+      cleanOutcome = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "fullclean"], { cwd: projectDir, timeoutMs: 120_000, signal: exec.signal });
       if (cleanOutcome.exitCode !== 0) return result("idf.py fullclean 失败。\n" + outputTail(cleanOutcome.stdout, cleanOutcome.stderr, 18).join("\n"), { ok: false, error: cleanOutcome.spawnError ?? "fullclean 失败", exitCode: cleanOutcome.exitCode, projectDir });
     }
-    const built = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, ["build"], { cwd: projectDir, timeoutMs, signal: exec.signal });
+    const built = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "build"], { cwd: projectDir, timeoutMs, signal: exec.signal });
     const diagnostics = parseEspBuildDiagnostics(built.stdout + "\n" + built.stderr);
     const after = inspectEsp32Project(projectDir);
     const ok = built.exitCode === 0 && !built.timedOut && built.spawnError === null && after.artifacts.elf.length > 0 && after.artifacts.bin.length > 0;
@@ -634,7 +650,7 @@ function esp32BuildTool(ctx: DshContext): ToolDefinition {
     if (!ok) lines.push(...outputTail(built.stdout, built.stderr, 22));
     return result(lines.join("\n"), {
       ok, error: ok ? "" : built.spawnError ?? (built.timedOut ? "构建超时" : "idf.py build 退出码 " + String(built.exitCode)),
-      projectDir, target: after.target, exitCode: built.exitCode, timedOut: built.timedOut, aborted: built.aborted,
+      projectDir, target: after.target, listing, preview: listing === "preview", exitCode: built.exitCode, timedOut: built.timedOut, aborted: built.aborted,
       consistency,
       durationMs: Date.now() - started, diagnostics, artifacts, logTail: outputTail(built.stdout, built.stderr, 48),
       cleanExitCode: cleanOutcome?.exitCode ?? null,
@@ -674,10 +690,12 @@ function esp32FlashTool(ctx: DshContext): ToolDefinition {
     const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 10_000 ? Math.min(args.timeoutMs, 600_000) : 180_000;
     const resolved = await resolveIdfWithEnvironment(ctx, args.idfPath, exec);
     if (!resolved.ok) return result("ESP-IDF 环境不可用：" + resolved.error, { ok: false, error: resolved.error, projectDir });
+    const listing = info.target === null ? "unknown" : espTargetListing(resolved.location.root, info.target);
+    const previewFlags = listing === "preview" ? ["--preview"] : [];
     const observed = readBoardFacts().entries.filter((board) => typeof board.source?.port === "string" && board.source.port.toLowerCase() === port.toLowerCase()).map((board) => boardFactsToObserved(board, "cache", port));
     const consistency = consistencyFor(resolved.location.root, info, observed);
     const started = Date.now();
-    const flashed = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, ["-p", port, "-b", String(baud), "flash"], { cwd: projectDir, timeoutMs, signal: exec.signal });
+    const flashed = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "-p", port, "-b", String(baud), "flash"], { cwd: projectDir, timeoutMs, signal: exec.signal });
     const text = cleanOutput(flashed.stdout + "\n" + flashed.stderr);
     const verified = /Hash of data verified/iu.test(text) || /flash.*(?:verified|verification successful)/iu.test(text);
     const ok = flashed.exitCode === 0 && !flashed.timedOut && flashed.spawnError === null && verified;
@@ -691,11 +709,35 @@ function esp32FlashTool(ctx: DshContext): ToolDefinition {
     if (!ok) lines.push(...outputTail(flashed.stdout, flashed.stderr, 18));
     return result(lines.join("\n"), {
       ok, error: ok ? "" : flashed.spawnError ?? (flashed.timedOut ? "烧录超时" : "未达到烧录验证标准"),
-      projectDir, port, baud, exitCode: flashed.exitCode, timedOut: flashed.timedOut, aborted: flashed.aborted,
+      projectDir, port, baud, listing, preview: listing === "preview", exitCode: flashed.exitCode, timedOut: flashed.timedOut, aborted: flashed.aborted,
       consistency,
       verified, verificationEvidence: evidence, durationMs: Date.now() - started, logTail: outputTail(flashed.stdout, flashed.stderr, 40),
     });
   },
+  };
+}
+
+function esp32TargetMatrixTool(ctx: DshContext): ToolDefinition {
+  return {
+    name: "esp32_target_matrix",
+    description:
+      "列出已安装 ESP-IDF 官方声明的全部 ESP32 系列 target（正式、预览及非硬件预览），以及每个 target 从官方 toolchain/SoC 文件和 esptool 模块发现的架构、探测别名、事实缓存状态。只读，不把官方列表冒充本插件已实机验收；已实机验证范围单独标出。",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: { idfPath: { type: "string", description: "可选 ESP-IDF 根目录；省略时自动发现。" } },
+      required: [],
+    },
+    output: genericOutput,
+    timeoutMs: 75_000,
+    isConcurrencySafe: () => true,
+    execute: async (args: { idfPath?: string }, exec: ToolExec) => {
+      const resolved = await resolveIdfWithEnvironment(ctx, args.idfPath, exec);
+      if (!resolved.ok) return result("无法读取 ESP32 型号矩阵：" + resolved.error, { ok: false, error: resolved.error, candidates: resolved.candidates ?? [] });
+      const discovered = discoverEspTargetCatalog(resolved.location.root, resolved.env);
+      if (!discovered.ok) return result("无法读取 ESP32 型号矩阵：" + discovered.error, { ok: false, error: discovered.error });
+      return result(formatEspTargetCatalog(discovered.catalog).join("\n"), { ok: true, error: "", targetCount: discovered.catalog.entries.length, ...discovered.catalog });
+    },
   };
 }
 
@@ -727,7 +769,20 @@ function esp32EnvInstallTool(ctx: DshContext): ToolDefinition {
     const targets = (Array.isArray(args.targets) ? args.targets : ["esp32"]).filter((item): item is string => typeof item === "string" && /^[a-z0-9]+$/u.test(item));
     if (targets.length === 0) return result("至少需要一个合法 IDF target，例如 esp32。", { ok: false, error: "targets 为空" });
     if (isEspIdfRoot(root)) {
-      return result("ESP-IDF 已安装在 " + root + "（" + String(espIdfVersionText(root) ?? "版本未知") + "）；无需重新安装。下一步运行 esp32_doctor 检查工具链。", { ok: true, alreadyInstalled: true, root, toolsPath, version, installedVersion: espIdfVersionText(root), targets });
+      const installedVersion = espIdfVersionText(root);
+      const installArgs = [windowsPowerShellPath(), "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, "install.ps1"), ...targets];
+      if (args.dryRun !== false || args.confirm !== true) {
+        return result("ESP-IDF 已安装在 " + root + "（" + String(installedVersion ?? "版本未知") + "）；无需重新克隆。可指定 targets 并用 dryRun:false, confirm:true 补装这些目标的官方工具链。下一步运行 esp32_doctor 检查当前目标工具。", { ok: true, alreadyInstalled: true, action: "plan-tools", root, toolsPath, version, installedVersion, targets, plan: [{ step: "install-tools", argv: installArgs, cwd: root }] });
+      }
+      const installed = await runCapture(ctx.subprocess, {
+        argv: installArgs, cwd: root, timeoutMs: 2_400_000, signal: exec.signal, maxBytes: 32 * 1024 * 1024,
+        env: { ...process.env, IDF_TOOLS_PATH: toolsPath, IDF_GITHUB_ASSETS: process.env["IDF_GITHUB_ASSETS"] ?? "dl.espressif.cn/github_assets" },
+      });
+      clearEspEnvironmentCache();
+      const toolsOk = installed.exitCode === 0 && installed.spawnError === null && !installed.timedOut;
+      return result(toolsOk ? "ESP-IDF 工具链安装完成：" + targets.join(", ") + " → " + toolsPath + "\n下一步运行 esp32_doctor 与 esp32_target_matrix 核对该目标。" : "ESP-IDF 工具链安装失败：" + outputTail(installed.stdout, installed.stderr, 16).join(" / "), {
+        ok: toolsOk, action: toolsOk ? "installed-tools" : "failed", stage: "install-tools", alreadyInstalled: true, root, toolsPath, installedVersion, targets, exitCode: installed.exitCode, logTail: outputTail(installed.stdout, installed.stderr, 36),
+      });
     }
     if (existsSync(root)) {
       let nonEmpty = false;
@@ -826,6 +881,7 @@ function esp32LogsTool(_ctx: DshContext): ToolDefinition {
 export function esp32ToolDefinitions(ctx: DshContext): readonly ToolDefinition[] {
   return [
     esp32TargetFactsTool(ctx),
+    esp32TargetMatrixTool(ctx),
     esp32EnvInstallTool(ctx),
     esp32DoctorTool(ctx),
     esp32ProbeTool(ctx),
@@ -835,6 +891,9 @@ export function esp32ToolDefinitions(ctx: DshContext): readonly ToolDefinition[]
     esp32BuildTool(ctx),
     esp32FlashTool(ctx),
     esp32LogsTool(ctx),
+    ...esp32DebugToolDefinitions(ctx),
+    ...esp32ProjectToolDefinitions(ctx),
+    ...esp32ObservabilityToolDefinitions(ctx),
   ];
 }
 

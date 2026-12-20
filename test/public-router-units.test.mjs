@@ -136,16 +136,23 @@ function makeProviders(options = {}) {
   return { alpha, beta, calls };
 }
 
-test("内置 ESP32 声明 doctor/build/flash 公共映射；合并 schema 表达 port 数字/字符串冲突", () => {
-  assert.deepEqual(ESP32_PUBLIC_TOOL_NAMES, { esp32_doctor: "firmware_doctor", esp32_build: "firmware_build", esp32_flash: "firmware_flash" });
+test("内置 ESP32 声明 doctor/build/flash 与调试三件套公共映射；合并 schema 表达 port 冲突并保留共享调试路由", () => {
+  assert.deepEqual(ESP32_PUBLIC_TOOL_NAMES, {
+    esp32_doctor: "firmware_doctor", esp32_build: "firmware_build", esp32_flash: "firmware_flash",
+    esp32_debug_session: "firmware_debug_session", esp32_debug_eval: "firmware_debug_eval", esp32_debug_stop: "firmware_debug_stop",
+  });
   for (const [source, publicName] of Object.entries(STM32_PUBLIC_TOOL_NAMES)) {
     assert.equal(Object.prototype.hasOwnProperty.call(ESP32_PUBLIC_TOOL_NAMES, source), false);
     assert.ok(publicName.startsWith("firmware_"));
   }
   const { ctx, tools } = captureHost();
   const activations = createBuiltinProviderRegistry().activate(instrumentContext(ctx));
-  assert.deepEqual(activations.map((item) => [item.providerId, item.tools.length]), [["stm32", 54], ["esp32", 13]]);
-  assert.equal(tools.size, 67);
+  assert.deepEqual(activations.map((item) => [item.providerId, item.tools.length]), [["stm32", 51], ["esp32", 27]]);
+  assert.equal(tools.size, 78);
+  for (const name of ["firmware_debug_session", "firmware_debug_eval", "firmware_debug_stop"]) {
+    assert.deepEqual(tools.get(name).parameters.properties[PUBLIC_ROUTER_SELECTOR].enum, ["stm32", "esp32"]);
+  }
+  assert.equal(tools.has("firmware_debug_watch"), false, "esp32_debug_watch 尚无同义共享名，保留原生名");
   const doctor = tools.get("firmware_doctor");
   assert.deepEqual(doctor.parameters.properties[PUBLIC_ROUTER_SELECTOR].enum, ["stm32", "esp32"]);
   assert.deepEqual(doctor.parameters.properties.port.oneOf.map((branch) => branch.type), ["number", "string"]);
