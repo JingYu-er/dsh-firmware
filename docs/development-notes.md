@@ -1,6 +1,6 @@
 # 开发笔记（原 README）
 
-## 2026-12-20：多 provider 共享 `firmware_*` 路由（未发布）
+## 2026-12-20：多 provider 共享 `firmware_*` 路由（0.2.2）
 
 用户 m11905：先不发布新版，继续下一步。上一轮文档明确把“共享通用路由”列为下一项，因此本轮只做路由，不加调试/OTA，也不改 npm 版本。
 
@@ -10,9 +10,9 @@
 - `src/providers/registry.ts`：保留隔离收集，先登记原生定义；共享名不直接重命名某家，等所有声明候选的真实定义就绪后只安装一个 router。新增缺源校验、同 provider 重复公共映射拒绝；router 由候选 owners 引用计数管理，任意先退一家仍可服务余下者并拒绝已退者，最后一家退出才注销；失败回滚自己本轮原生与已建 router。STM32 直接登记54（13独有公共+16旧别名+25专用），ESP32 12（9原生+3路由），总计66。
 - 文档：`docs/providers.md` 更新契约、16公共名表（3共享/13直接）、选路/冲突/卸载；`docs/esp32.md`、README中英文更新边界；ESP32 未实现的调试/配置/OTA等仍未声明，`firmware_serial` 等文档逻辑仍归 STM32 provider 直接调用。
 
-离线验证：新增 `test/public-router-units.test.mjs` 7项，用两个可控假 provider 覆盖自动/显式选路、schema合并/参数过滤、置信度并列、识别异常、取消、参数形状唯一、无工程回退、引用计数两种退出顺序、失败回滚、真实内置定义显式 ESP build/flash 和错配拦截。`npm run build` 通过；全量 **122 个离线套件 / 1604 项通过 / 0 失败**；`npm run test:pack` 全过；`npm run test:size` **包体2547.7KB / 解包9496.2KB / 378文件**，护栏通过。真机证据：ESP32 COM6，公共 doctor/build/flash 自动选 `provider:"esp32"` 全成功（增量2.5s、flash7.3s、verified、logs52行0警告，三条返回均通过合并输出schema）；同一 firmware_doctor 在真实 STM32 workspace 自动选 `provider:"stm32"`，doctor ok、capabilities build/flash/debug/generate true，legacy stm32_doctor 无 provider 字段且消息一致。未发布 npm/新 tag，没有新版本号。
+离线验证：新增 `test/public-router-units.test.mjs` 7项，用两个可控假 provider 覆盖自动/显式选路、schema合并/参数过滤、置信度并列、识别异常、取消、参数形状唯一、无工程回退、引用计数两种退出顺序、失败回滚、真实内置定义显式 ESP build/flash 和错配拦截。`npm run build` 通过；全量 **122 个离线套件 / 1604 项通过 / 0 失败**；`npm run test:pack` 全过；`npm run test:size` **包体2547.7KB / 解包9496.2KB / 378文件**，护栏通过。真机证据：ESP32 COM6，公共 doctor/build/flash 自动选 `provider:"esp32"` 全成功（增量2.5s、flash7.3s、verified、logs52行0警告，三条返回均通过合并输出schema）；同一 firmware_doctor 在真实 STM32 workspace 自动选 `provider:"stm32"`，doctor ok、capabilities build/flash/debug/generate true，legacy stm32_doctor 无 provider 字段且消息一致。上述开发阶段未发布；最终随 0.2.2 发布。
 
-## 2026-12-19：ESP32 provider 实验性首版（未发布）
+## 2026-12-19：ESP32 provider 实验性首版（0.2.2）
 
 用户 m11341 要求开始兼容 ESP32，沿用 STM32 的工具链检查/安装/事实缓存/build/flash/log 思路。本机仅使用 CH340 的 COM6；COM4（DAPLink STM32）与 COM5（旧 STM32 串口）未用于 ESP32。**本轮不改 STM32 引擎/命名/存储，只新增 provider。**
 
@@ -25,7 +25,7 @@
 
 离线验证：ESP32-unit 9/9通过；最终 `npm test` 120 套件 1597 通过 0 失败（首次全量遇既有 wave-buckets 并发时序抖动，单跑与第二次全量均通过），`npm run test:pack` 全过，`npm run test:size` 包体2540.1KB/解包9468.9KB/377文件通过护栏。未执行 npm publish/新 tag。
 
-## 2026-12-19：Provider API v1 与选择性公共工具名（未发布）
+## 2026-12-19：Provider API v1 与选择性公共工具名（0.2.2）
 
 用户决策（m11078）：开始抽 public provider 接口，让现有 STM32 引擎成为第一个 provider；只有语义真正跨芯片的工具才改 `firmware_*`，`.ioc` 事务等 STM32 专用工具不改名。0.2.0 已发布到 npm，本轮改动未指定新版本号，也未发布。
 

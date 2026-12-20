@@ -1,6 +1,6 @@
 # 更新日志
 
-## 未发布 — Provider 基座、ESP32 与共享路由
+## 0.2.2 — 2026-12-20
 
 ### 新增
 
@@ -25,6 +25,11 @@
 - 共享路由真机验收（COM6）：`firmware_doctor({projectDir, port:"COM6"})`、`firmware_build({projectDir})`、`firmware_flash({projectDir, port:"COM6"})` 均由工程识别自动选中 `provider:"esp32"`，增量构建 2.5 s，烧录 7.3 s 并两次 `Hash of data verified`，随后 `esp32_logs` 52 行、4 MB 配置、无警告。同一公共 `firmware_doctor` 对真实 STM32 `program` 工程自动选 `provider:"stm32"`，环境体检 ok、工具链 10/12；原 `stm32_doctor` 不带 `provider` 字段且消息一致。
 - `npm run build` 通过；`npm test`：122 个离线套件、1604 项通过、0 失败（新增共享路由 7 项；Provider 原 8 项更新为多 provider/路由断言；ESP32 9 项）。
 - `npm run test:pack` 全部通过；`npm run test:size`：包体 2547.7 KB / 解包 9496.2 KB / 378 个文件，护栏通过。
+
+### 升级
+
+- 已安装 `dsh-firmware@0.2.0`：`dsh plugin --profile desktop add dsh-firmware@0.2.2`，然后完全退出并重新启动 DSH。旧 `dsh-stm32` 用户仍按下节先卸载旧包，再安装 `dsh-firmware@0.2.2`。
+- 原有 STM32 工程、`.ioc`、构建目录、画布、调试台布局与缓存不需要迁移；新增 ESP32 实验性支持，当前实测范围为经典 ESP32 + Windows + 串口 ROM bootloader 烧录。
 
 ## 0.2.0 — 2026-12-19
 

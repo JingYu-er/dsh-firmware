@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#known-limitations)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#known-limitations)
-[![version](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
+[![version](https://img.shields.io/badge/version-0.2.2-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
 `dsh-firmware` is a [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugin for end-to-end firmware development across MCU families, with complete STM32 support today. It provides 41 native tool capabilities, 7 slash commands and one bundled SKILL that hand the chain "probe toolchain → scaffold a project → edit `.ioc` (clocks included) → generate code → build → flash → debug → read registers back" to the model, plus serial interaction (Windows) and an in-session debug console panel.
 
@@ -61,7 +61,7 @@ dsh plugin --profile desktop add dsh-firmware
 
 `dsh plugin` runs `pnpm add` inside the profile directory and appends `dsh-firmware` to that profile's `dsh.profile.bundles`. Exit DSH completely and start it again afterwards; bundle layers load at process start only.
 
-- Verify: `dsh plugin --profile desktop why dsh-firmware` prints `0.2.0`
+- Verify: `dsh plugin --profile desktop why dsh-firmware` prints `0.2.2`
 - Uninstall: `dsh plugin --profile desktop remove dsh-firmware`, then restart DSH
 - Web profile: replace `desktop` with `web`
 
@@ -71,10 +71,10 @@ Starting with 0.2.0, the repository, npm package and DSH plugin name are `dsh-fi
 
 ```powershell
 dsh plugin --profile desktop remove dsh-stm32
-dsh plugin --profile desktop add dsh-firmware@0.2.0
+dsh plugin --profile desktop add dsh-firmware@0.2.2
 ```
 
-This release migrates the public identity only; **existing projects and user data need no migration**. Tools remain `stm32_*`, slash commands remain `stm32-*`, the API remains under `/dsh-stm32/api/*`, project metadata and caches remain under `.dsh-stm32`, `%LOCALAPPDATA%\dsh-stm32` and `~/.dsh-stm32`, and `DSH_STM32_*` environment variables are still recognized. These legacy names are compatibility identifiers, not a statement that only STM32 is supported; cross-vendor `firmware_*` names will be introduced together with ESP32 and later platforms.
+The public identity migration from 0.2.0 remains compatible; **existing STM32 projects and user data need no migration**. Legacy `stm32_*` tools, `stm32-*` slash commands, `/dsh-stm32/api/*`, project metadata and cache paths, and `DSH_STM32_*` environment variables remain valid. Version 0.2.2 adds experimental ESP32 support, the Provider API and shared routing. Existing `dsh-firmware@0.2.0` installations can install `dsh-firmware@0.2.2` and then fully restart DSH. See the [changelog](CHANGELOG.md) for upgrade notes and changes.
 
 ### Add the toolchain
 
