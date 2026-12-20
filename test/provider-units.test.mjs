@@ -68,6 +68,8 @@ test("内置 registry 声明 STM32 与 ESP32 两个 provider，能力按真实�
   assert.ok(providers[1].capabilities.includes("toolchain-install"));
   assert.equal(providers[1].capabilities.includes("ioc"), false);
   assert.equal(providers[1].capabilities.includes("debug"), false, "ESP32 JTAG 调试尚未实现，不得虚报");
+  assert.equal(providers[0].publicToolNames?.stm32_doctor, "firmware_doctor");
+  assert.deepEqual(providers[1].publicToolNames, { esp32_doctor: "firmware_doctor", esp32_build: "firmware_build", esp32_flash: "firmware_flash" });
   assert.equal(registry.get("stm32")?.apiVersion, 1);
   assert.equal(registry.get("esp32")?.apiVersion, 1);
 });
@@ -133,14 +135,14 @@ test("公共名与 STM32 专用名互斥且完整覆盖 41 个原生工具", asy
   }
 });
 
-test("registry 暴露 STM32 的 16 个 firmware_* 与旧别名，以及 9 个 ESP32 原生工具", () => {
+test("registry 暴露 16 个 firmware_* 与旧别名、9 个 ESP32 原生工具；3 个同名公共入口为共享路由", () => {
   const { ctx, tools } = captureHost();
   const activations = createBuiltinProviderRegistry().activate(instrumentContext(ctx));
   assert.equal(activations.length, 2);
   assert.equal(activations[0].providerId, "stm32");
   assert.equal(activations[1].providerId, "esp32");
-  assert.equal(activations[0].tools.length, 57);
-  assert.equal(activations[1].tools.length, 9);
+  assert.equal(activations[0].tools.length, 54, "STM32：13 个独有公共名 + 16 个原生别名 + 25 个专用名");
+  assert.equal(activations[1].tools.length, 12, "ESP32：9 个原生工具 + 3 个共享公共路由");
   assert.equal(tools.size, 66);
   const esp32Names = ["esp32_env_install", "esp32_doctor", "esp32_probe", "esp32_assets", "esp32_project_create", "esp32_project_info", "esp32_build", "esp32_flash", "esp32_logs"];
   for (const name of esp32Names) assert.equal(tools.has(name), true, "缺少 ESP32 工具：" + name);
@@ -152,7 +154,12 @@ test("registry 暴露 STM32 的 16 个 firmware_* 与旧别名，以及 9 个 ES
     assert.ok(!current.description.includes(legacy), publicName + " 描述不应仍把旧名当主名称");
     assert.ok(alias.description.startsWith("旧工具名 " + legacy), legacy + " 应明确标为兼容别名");
     assert.ok(alias.description.includes(publicName));
-    assert.notEqual(current.execute, alias.execute, "实际安装时两者各自带调用事件包装");
+    if (Object.hasOwn(STM32_PUBLIC_TOOL_NAMES, legacy) && ["firmware_doctor", "firmware_build", "firmware_flash"].includes(publicName)) {
+      assert.deepEqual(current.parameters.properties.provider.enum, ["stm32", "esp32"]);
+      assert.ok(current.description.includes("跨芯片公共入口"));
+    } else {
+      assert.notEqual(current.execute, alias.execute, "单一声明公共名与别名各自带调用事件包装");
+    }
   }
   for (const name of STM32_SPECIFIC_TOOLS) {
     assert.ok(tools.has(name), "专用工具必须保留：" + name);
@@ -163,8 +170,8 @@ test("registry 暴露 STM32 的 16 个 firmware_* 与旧别名，以及 9 个 ES
   }
   for (const activation of activations) activation.dispose();
   assert.equal(tools.size, 0);
-  assert.equal(activations[0].tools.length, 57);
-  assert.equal(activations[1].tools.length, 9);
+  assert.equal(activations[0].tools.length, 54);
+  assert.equal(activations[1].tools.length, 12);
 });
 
 test("别名调用真实逻辑：公共名加载手册缓存，旧名得到同一结果", async () => {
@@ -182,6 +189,8 @@ test("provider 注册抛错会回滚；host 拒绝时释放前面已注册工具
   const boom = {
     ...stm32Provider,
     id: "boom",
+    publicToolNames: undefined,
+    legacyPublicAliases: undefined,
     async detectProject() { return null; },
     register(ctx) {
       ctx.tools.register(dummyTool("test_alpha"));

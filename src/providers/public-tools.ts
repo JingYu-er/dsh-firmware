@@ -26,7 +26,14 @@ export const STM32_PUBLIC_TOOL_NAMES: Readonly<Record<string, string>> = Object.
   stm32_part_search: "firmware_part_search",
 });
 
-/** 公共名 → provider 原生工具名；用于反查与重复校验。 */
+/** ESP32 provider 当前真实实现、可参与共享路由的公共能力。 */
+export const ESP32_PUBLIC_TOOL_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  esp32_doctor: "firmware_doctor",
+  esp32_build: "firmware_build",
+  esp32_flash: "firmware_flash",
+});
+
+/** STM32 公共名 → 旧名反查；保留导出以兼容旧消费者，不代表其他 provider 的映射。 */
 export const PUBLIC_TOOL_SOURCES: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(STM32_PUBLIC_TOOL_NAMES).map(([source, publicName]) => [publicName, source])),
 );
@@ -62,5 +69,5 @@ export const STM32_SPECIFIC_TOOLS: readonly string[] = Object.freeze([
 
 /** 是否为需要额外公开 provider-neutral 名称的工具。 */
 export function publicToolNameFor(vendorToolName: string): string | undefined {
-  return STM32_PUBLIC_TOOL_NAMES[vendorToolName];
+  return STM32_PUBLIC_TOOL_NAMES[vendorToolName] ?? ESP32_PUBLIC_TOOL_NAMES[vendorToolName];
 }

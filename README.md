@@ -8,7 +8,7 @@
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 已接入为**实验性支持**：9 项 `esp32_*` 工具覆盖 ESP-IDF 检测/安装、板级事实缓存、工程创建与信息、构建、串口烧录和启动日志。第一版真机验收对象是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。其它 ESP32 系列、JTAG 调试、配置事务与通用工具自动路由尚未完成。详见 [ESP32 provider](docs/esp32.md)。
+ESP32 provider 已接入为**实验性支持**：9 项 `esp32_*` 原生工具覆盖 ESP-IDF 检测/安装、板级事实缓存、工程创建与信息、构建、串口烧录和启动日志。第一版真机验收对象是经典 ESP32（ESP32-D0WDQ6、rev v1.1、4 MB Flash、CH340 COM6）；在 ESP-IDF v5.5.7 上已实际完成建工程、编译、460800 串口校验烧录和 5 秒 RTS 复位启动日志采集。共享入口 `firmware_doctor`、`firmware_build`、`firmware_flash` 现在会按工程事实自动分派到 STM32 或 ESP32，也可用 `provider:"stm32"|"esp32"` 显式指定；其余共享能力是否可用仍以 [Provider 路由说明](docs/providers.md#共享路由如何选-provider) 为准。其它 ESP32 系列、JTAG 调试与配置事务尚未完成。详见 [ESP32 provider](docs/esp32.md)。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -94,6 +94,8 @@ ESP32 使用独立工具链，不经过上述 STM32 安装器：
 ```
 
 默认只出安装计划；确认后传 `dryRun:false, confirm:true` 才实际下载到 `D:\Espressif\esp-idf` 和 `D:\Espressif\espressif-tools`。随后用 `esp32_doctor` 检查、用 `esp32_probe { "port": "COM6" }` 读取真实板卡事实。不要把 STM32 的 COM4/COM5 传给 ESP32 工具。完整命令与边界见 [ESP32 provider](docs/esp32.md)。
+
+已有 ESP-IDF 工程时，公共入口同样可用：`firmware_doctor`、`firmware_build` 会从工程目录的 CMake/sdkconfig 识别 ESP32；`firmware_flash` 仍必须显式传 ESP32 的 `port:"COM6"`，不会自动选择串口。STM32 的 `stm32_*` 旧名保持直连原实现，不经过分派。
 
 不确定缺什么时，先看诊断：
 

@@ -1,4 +1,4 @@
-/** 内置 ESP32（ESP-IDF）provider：读写隔离，先提供原生 esp32_* 工具。 */
+/** 内置 ESP32（ESP-IDF）provider：原生 esp32_* 工具与已实现能力的共享 firmware_* 路由。 */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -6,6 +6,7 @@ import { inspectEsp32Project } from "../engine/esp32/project.js";
 import { registerEsp32Tools } from "../tools/esp32.js";
 import type { FirmwareCapability, FirmwareProjectMatch, FirmwareProvider } from "./contract.js";
 import { FIRMWARE_PROVIDER_API_VERSION } from "./contract.js";
+import { ESP32_PUBLIC_TOOL_NAMES } from "./public-tools.js";
 
 export const ESP32_PROVIDER_ID = "esp32";
 
@@ -55,6 +56,7 @@ export const esp32Provider: FirmwareProvider = {
   vendor: "Espressif Systems",
   description: "ESP-IDF 工具链检测/安装、工程创建、构建、串口烧录与板级事实缓存。首批为经典 ESP32。",
   capabilities,
+  publicToolNames: ESP32_PUBLIC_TOOL_NAMES,
   detectProject: detectEsp32Project,
   register: registerEsp32Tools,
 };

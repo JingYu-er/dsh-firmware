@@ -1,9 +1,11 @@
 /**
  * 可选的 ESP32 真机烟测（不进离线测试集）：
- *   node scripts/esp32-live-smoke.mjs <工程目录> <ESP32串口> [--skip-flash]
+ *   node scripts/esp32-live-smoke.mjs <工程目录> <ESP32串口> [--skip-flash] [--public] [--reuse]
  *
  * 使用与 DSH 宿主 subprocess 服务同形状的最小 Node 适配器，直接调用打包后的工具
  * 定义，验证的是插件真实参数校验/引擎/返回结构，而不只是手动运行 idf.py。
+ * --public 时 doctor/build/flash 改走共享 firmware_* 入口并断言选中 esp32，其余仍是原生工具。
+ * --reuse 跳过 project_create，复用已经存在的验收工程生成新产物并重新烧录。
  * 仅对显式给出的串口执行 probe → flash → logs；不扫描或操作其它串口。
  */
 
@@ -12,9 +14,12 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { esp32ToolDefinitions } from "../lib/tools/esp32.js";
+import { createBuiltinProviderRegistry } from "../lib/providers/index.js";
 
 const args = process.argv.slice(2);
 const skipFlash = args.includes("--skip-flash");
+const viaPublic = args.includes("--public");
+const reuseProject = args.includes("--reuse");
 const positional = args.filter((arg) => !arg.startsWith("--"));
 const projectDir = resolve(positional[0] ?? "../esp32-smoke");
 const port = positional[1];
@@ -62,26 +67,30 @@ const ctx = {
   subprocess: subprocessAdapter,
   get() { return undefined; },
 };
-for (const definition of esp32ToolDefinitions(ctx)) tools.set(definition.name, definition);
+if (viaPublic) {
+  createBuiltinProviderRegistry().activate(ctx);
+} else {
+  for (const definition of esp32ToolDefinitions(ctx)) tools.set(definition.name, definition);
+}
 
 const outputDir = join(projectDir, "..", ".esp32-live");
 mkdirSync(outputDir, { recursive: true });
 const signal = new AbortController().signal;
 const summaries = [];
 for (const step of [
-  { name: "esp32_doctor", args: { port, target: "esp32" } },
-  ...(skipFlash ? [] : [{ name: "esp32_probe", args: { port } }, { name: "esp32_project_create", args: { projectDir, name: "esp32_smoke", target: "esp32", flashSize: "4MB" } }, { name: "esp32_assets", args: { action: "refresh" } }, { name: "esp32_build", args: { projectDir } }, { name: "esp32_flash", args: { projectDir, port, baud: 460800 } }, { name: "esp32_logs", args: { port, seconds: 5, reset: true } }]),
+  { name: viaPublic ? "firmware_doctor" : "esp32_doctor", args: { ...(viaPublic ? { projectDir } : {}), port, target: "esp32" } },
+  ...(skipFlash ? [] : [{ name: "esp32_probe", args: { port } }, ...(reuseProject ? [] : [{ name: "esp32_project_create", args: { projectDir, name: "esp32_smoke", target: "esp32", flashSize: "4MB" } }]), { name: "esp32_assets", args: { action: "refresh" } }, { name: viaPublic ? "firmware_build" : "esp32_build", args: { projectDir } }, { name: viaPublic ? "firmware_flash" : "esp32_flash", args: { projectDir, port, baud: 460800 } }, { name: "esp32_logs", args: { port, seconds: 5, reset: true } }]),
 ]) {
   const definition = tools.get(step.name);
   process.stdout.write("\n=== " + step.name + " ===\n");
   const value = await definition.execute(step.args, { signal });
-  summaries.push({ name: step.name, report: value.report, message: value.message });
+  summaries.push({ name: step.name, provider: value.provider, report: value.report, message: value.message });
   process.stdout.write(value.message + "\n");
   writeFileSync(join(outputDir, step.name + ".json"), JSON.stringify(value, null, 2) + "\n", "utf8");
-  if (value.report?.ok !== true) {
+  if (value.report?.ok !== true || (viaPublic && (step.name === "firmware_doctor" || step.name === "firmware_build" || step.name === "firmware_flash") && value.provider !== "esp32")) {
     appendFileSync(join(outputDir, "smoke.failed.json"), JSON.stringify({ step: step.name, value }, null, 2) + "\n");
     process.exitCode = 1;
     break;
   }
 }
-writeFileSync(join(outputDir, "summary.json"), JSON.stringify(summaries.map((step) => ({ name: step.name, ok: step.report.ok, error: step.report.error ?? "" })), null, 2) + "\n", "utf8");
+writeFileSync(join(outputDir, "summary.json"), JSON.stringify(summaries.map((step) => ({ name: step.name, provider: step.provider ?? null, ok: step.report.ok, error: step.report.error ?? "" })), null, 2) + "\n", "utf8");

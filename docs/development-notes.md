@@ -1,5 +1,17 @@
 # 开发笔记（原 README）
 
+## 2026-12-20：多 provider 共享 `firmware_*` 路由（未发布）
+
+用户 m11905：先不发布新版，继续下一步。上一轮文档明确把“共享通用路由”列为下一项，因此本轮只做路由，不加调试/OTA，也不改 npm 版本。
+
+- `src/providers/public-router.ts`：只有 ≥2 个 provider 声明的公共名才进入。`mergePublicParameters` 对同构字段共用并累积来源说明，对冲突约束生成 `oneOf`（doctor.port：STM32 gdb number / ESP32 COM string），必填取候选交集；`provider` 是保留选择器，候选不能占用。输出 schema 给每个候选分支加 `provider.const`，返回值只额外加顶层 `provider`，其余沿用原报告，render 委托给选中候选。参数按选中候选真实 schema 校验；校验器递归处理 object/array/type/enum/const/oneOf，拒绝未声明专属参数。
+- 选路顺序：显式 `provider` → 宿主 workingDirectory/显式 projectDir 的 `detectProject` 唯一最高置信度 → 无工程线索时唯一 schema 兼容候选 → 多家都兼容时按声明顺序稳定回退（STM32）。检测异常、同分/多命中、识别后参数不兼容均抛路由失败，不调用任何候选；显式选择不跑 detect。原生工具不套一层自动路由，旧 `stm32_*` 永远直连 STM32。
+- `src/providers/public-tools.ts` 新增 `ESP32_PUBLIC_TOOL_NAMES` 3 项，ESP32 `publicToolNames` 启用；`stm32Provider.legacyPublicAliases: true` 区分旧兼容名，ESP32 原生名保持正式描述。ESP32 doctor 增加可选只读 projectDir 让公共入口可识别工程；`publicToolNameFor` 同时识别两家。
+- `src/providers/registry.ts`：保留隔离收集，先登记原生定义；共享名不直接重命名某家，等所有声明候选的真实定义就绪后只安装一个 router。新增缺源校验、同 provider 重复公共映射拒绝；router 由候选 owners 引用计数管理，任意先退一家仍可服务余下者并拒绝已退者，最后一家退出才注销；失败回滚自己本轮原生与已建 router。STM32 直接登记54（13独有公共+16旧别名+25专用），ESP32 12（9原生+3路由），总计66。
+- 文档：`docs/providers.md` 更新契约、16公共名表（3共享/13直接）、选路/冲突/卸载；`docs/esp32.md`、README中英文更新边界；ESP32 未实现的调试/配置/OTA等仍未声明，`firmware_serial` 等文档逻辑仍归 STM32 provider 直接调用。
+
+离线验证：新增 `test/public-router-units.test.mjs` 7项，用两个可控假 provider 覆盖自动/显式选路、schema合并/参数过滤、置信度并列、识别异常、取消、参数形状唯一、无工程回退、引用计数两种退出顺序、失败回滚、真实内置定义显式 ESP build/flash 和错配拦截。`npm run build` 通过；全量 **122 个离线套件 / 1604 项通过 / 0 失败**；`npm run test:pack` 全过；`npm run test:size` **包体2547.7KB / 解包9496.2KB / 378文件**，护栏通过。真机证据：ESP32 COM6，公共 doctor/build/flash 自动选 `provider:"esp32"` 全成功（增量2.5s、flash7.3s、verified、logs52行0警告，三条返回均通过合并输出schema）；同一 firmware_doctor 在真实 STM32 workspace 自动选 `provider:"stm32"`，doctor ok、capabilities build/flash/debug/generate true，legacy stm32_doctor 无 provider 字段且消息一致。未发布 npm/新 tag，没有新版本号。
+
 ## 2026-12-19：ESP32 provider 实验性首版（未发布）
 
 用户 m11341 要求开始兼容 ESP32，沿用 STM32 的工具链检查/安装/事实缓存/build/flash/log 思路。本机仅使用 CH340 的 COM6；COM4（DAPLink STM32）与 COM5（旧 STM32 串口）未用于 ESP32。**本轮不改 STM32 引擎/命名/存储，只新增 provider。**

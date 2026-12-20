@@ -96,12 +96,11 @@ I (...) main_task: Returned from app_main()
 
 ## 命名边界
 
-- ESP32 原生工具使用 `esp32_*`；不把尚未共享的能力伪装成 `firmware_*`。
+- ESP32 原生工具始终使用 `esp32_*`；其中 doctor/build/flash 的三项同时参与共享公共入口，其余未共享能力不伪装成 `firmware_*`。
 - ESP32 的 JTAG/GDB、watch/canvas/RTT、`.ioc` 等价配置编辑、OTA/安全启动/加密烧录尚未实现，不声明这些能力。
-- `firmware_doctor/build/flash` 等 STM32 公共名暂时仍指向 STM32 provider；共享通用路由是下一项工作。
-  ESP32 当前使用上面的 `esp32_*` 入口。`firmware_serial` 的串口桥实现本身不依赖芯片，可用同一套方式读写，
-  但当前 provider 归属仍在 STM32 兼容层，文档不把它描述成已完成自动路由的公共工具。
-- STM32 的 41 项原生工具、16 个旧兼容别名和专用 `stm32_ioc_*` 等保持不变。
+- `firmware_doctor`、`firmware_build`、`firmware_flash` 是 **stm32 / esp32 共享路由**：识别 ESP-IDF 工程后自动走 ESP32 实现，返回值保留该实现的原生报告并附带 `provider:"esp32"`；也可 `provider:"esp32"` 显式选择。`firmware_flash` 仍必须给 ESP32 的 `port:"COM6"`（STM32 的适配器参数不会被转发）。完整优先级和拒绝规则见 [Provider 路由](providers.md#共享路由如何选-provider)。
+- `firmware_serial`、`firmware_pdf_read`、数据手册与器件搜索等仍是 STM32 provider 名义下的直接公共入口，不参与本路由；它们的通用串口/文档逻辑没有因本轮改名或复制。ESP32 专属安装、板卡探测、创建工程、固件包刷新、工程信息和启动日志继续用 `esp32_*` 原生入口。
+- STM32 的 41 个原生工具名（其中16个现在是兼容别名）、13个 STM32 独有公共名和专用 `stm32_ioc_*` 等全部保留；旧名直连 STM32，不经过路由。
 
 ## 已知限制
 

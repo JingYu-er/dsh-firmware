@@ -15,6 +15,7 @@ import type {
 import { FIRMWARE_PROVIDER_API_VERSION } from "./contract.js";
 import { stm32Provider } from "./stm32.js";
 import { esp32Provider } from "./esp32.js";
+import { createPublicToolRouter } from "./public-router.js";
 
 const PROVIDER_ID = /^[a-z][a-z0-9-]*$/u;
 
@@ -36,11 +37,17 @@ function assertProvider(provider: FirmwareProvider): void {
     if (provider.publicToolNames === null || typeof provider.publicToolNames !== "object" || Array.isArray(provider.publicToolNames)) {
       throw new TypeError("provider.publicToolNames 必须是对象");
     }
+    const claimedPublicNames = new Set<string>();
     for (const [source, publicName] of Object.entries(provider.publicToolNames)) {
       if (typeof source !== "string" || source === "" || typeof publicName !== "string" || !/^firmware_[a-z][a-z0-9_]*$/u.test(publicName)) {
         throw new TypeError("provider.publicToolNames 映射不合法：" + source + " → " + String(publicName));
       }
+      if (claimedPublicNames.has(publicName)) throw new TypeError("provider.publicToolNames 把多个原生工具映射到同一个公共名：" + publicName);
+      claimedPublicNames.add(publicName);
     }
+  }
+  if (provider.legacyPublicAliases !== undefined && typeof provider.legacyPublicAliases !== "boolean") {
+    throw new TypeError("provider.legacyPublicAliases 必须是 boolean");
   }
 }
 
@@ -89,17 +96,45 @@ export class FirmwareProviderRegistry {
 
   /**
    * 激活全部 provider 并向 DSH 注册工具。
-   * 每个 provider 先在隔离的收集器里执行注册，再统一落盘；这样可在注册前按公共名表
-   * 暴露 firmware_*，并保留 stm32_* 兼容别名。失败时回滚该 provider 已注册的工具。
+   * 每个 provider 先在隔离的收集器里执行注册，再统一落盘。单一声明者的公共名直接
+   * 暴露并保留 stm32_* 旧别名；多个 provider 声明同一个 firmware_* 时生成选择路由，
+   * 等所有候选的原生定义都登记完后才注册公共入口。失败时回滚该 provider 已注册工具。
    * 工具名全局唯一，重复即抛错，防止某家的工具覆盖另一家的实现。
    */
   activate(ctx: DshContext): readonly ProviderActivation[] {
     const registered = new Set<string>();
     const activations: ProviderActivation[] = [];
-    for (const provider of this.#providers.values()) {
+    const providers = [...this.#providers.values()];
+    interface SharedSlot {
+      readonly publicName: string;
+      readonly claims: ReadonlyArray<{ readonly providerId: string; readonly source: string }>;
+      readonly definitions: Map<string, ToolDefinition>;
+      readonly owners: Set<string>;
+      routerDispose?: () => void;
+    }
+    const claims = new Map<string, Array<{ providerId: string; source: string }>>();
+    for (const provider of providers) {
+      for (const [source, publicName] of Object.entries(provider.publicToolNames ?? {})) {
+        const list = claims.get(publicName) ?? [];
+        list.push({ providerId: provider.id, source });
+        claims.set(publicName, list);
+      }
+    }
+    const sharedSlots = new Map<string, SharedSlot>();
+    for (const [publicName, declarations] of claims) {
+      if (declarations.length < 2) continue;
+      sharedSlots.set(publicName, {
+        publicName,
+        claims: Object.freeze(declarations.map((item) => Object.freeze({ ...item }))),
+        definitions: new Map<string, ToolDefinition>(),
+        owners: new Set<string>(),
+      });
+    }
+    for (const provider of providers) {
       const names: string[] = [];
       const disposers: Array<() => void> = [];
       const pending: ToolDefinition[] = [];
+      const mapping = provider.publicToolNames ?? {};
       const collector = {
         register(tool: ToolDefinition): () => void {
           pending.push(tool);
@@ -121,24 +156,36 @@ export class FirmwareProviderRegistry {
       });
       try {
         provider.register(scoped);
+        for (const source of Object.keys(mapping)) {
+          if (!pending.some((tool) => tool.name === source)) {
+            throw new Error("publicToolNames 声明了未注册的原生工具：" + source);
+          }
+        }
         for (const tool of pending) {
-          const mapping = provider.publicToolNames ?? {};
           const publicName = Object.prototype.hasOwnProperty.call(mapping, tool.name) ? mapping[tool.name] : undefined;
-          const definitions: ToolDefinition[] = publicName === undefined
-            ? [tool]
-            : [
-                {
-                  ...tool,
-                  name: publicName,
-                  description: Object.entries(mapping)
-                    .sort(([a], [b]) => b.length - a.length)
-                    .reduce((text, [source, target]) => text.replaceAll(source, target), tool.description),
-                },
-                {
-                  ...tool,
-                  description: "旧工具名 " + tool.name + " 的兼容别名，等价于 " + publicName + "。\n\n" + tool.description,
-                },
-              ];
+          const shared = publicName === undefined ? undefined : sharedSlots.get(publicName);
+          const definitions: ToolDefinition[] = [];
+          if (shared !== undefined) {
+            definitions.push(provider.legacyPublicAliases === true
+              ? { ...tool, description: "旧工具名 " + tool.name + " 的兼容别名，等价于 " + publicName + "。\n\n" + tool.description }
+              : tool);
+          } else if (publicName === undefined) {
+            definitions.push(tool);
+          } else {
+            const common: ToolDefinition = {
+              ...tool,
+              name: publicName,
+              description: Object.entries(mapping)
+                .sort(([a], [b]) => b.length - a.length)
+                .reduce((text, [source, target]) => text.replaceAll(source, target), tool.description),
+            };
+            definitions.push(provider.legacyPublicAliases === true
+              ? common
+              : tool);
+            definitions.push(provider.legacyPublicAliases === true
+              ? { ...tool, description: "旧工具名 " + tool.name + " 的兼容别名，等价于 " + publicName + "。\n\n" + tool.description }
+              : common);
+          }
           for (const definition of definitions) {
             if (registered.has(definition.name)) throw new Error("工具名已被其他 provider 注册：" + definition.name);
             registered.add(definition.name);
@@ -146,8 +193,43 @@ export class FirmwareProviderRegistry {
             const dispose = ctx.tools.register(definition);
             disposers.push(dispose);
           }
+          if (shared !== undefined) shared.definitions.set(provider.id, tool);
+        }
+        // 声明的候选原生工具均已成功安装后，才挂共享公共入口；路由闭包读取此表。
+        for (const slot of sharedSlots.values()) {
+          if (slot.routerDispose !== undefined || slot.definitions.size !== slot.claims.length) continue;
+          const candidates = slot.claims.map((claim) => {
+            const candidate = providers.find((item) => item.id === claim.providerId);
+            if (candidate === undefined) throw new Error("共享公共名的 provider 缺失：" + claim.providerId);
+            return { providerId: candidate.id, displayName: candidate.displayName, provider: candidate };
+          });
+          const router = createPublicToolRouter({
+            publicName: slot.publicName,
+            candidates,
+            getDefinition: (providerId) => slot.definitions.get(providerId),
+            ctx,
+          });
+          if (registered.has(slot.publicName)) throw new Error("工具名已被其他 provider 注册：" + slot.publicName);
+          const dispose = ctx.tools.register(router);
+          registered.add(slot.publicName);
+          names.push(slot.publicName);
+          slot.owners.clear();
+          for (const claim of slot.claims) slot.owners.add(claim.providerId);
+          slot.routerDispose = dispose;
+          // 共享路由由首个声明者在历史上先注册，但实际等到最后一位候选就绪才安装；
+          // 不放入单个 provider 的直接 disposers，统一由 owners 引用计数释放。
         }
       } catch (error) {
+        for (const slot of sharedSlots.values()) {
+          slot.definitions.delete(provider.id);
+          slot.owners.delete(provider.id);
+          if (slot.routerDispose !== undefined && slot.claims.some((claim) => claim.providerId === provider.id)) {
+            registered.delete(slot.publicName);
+            try { slot.routerDispose(); } catch { /* 回滚继续 */ }
+            slot.routerDispose = undefined;
+            slot.owners.clear();
+          }
+        }
         for (const name of names) registered.delete(name);
         for (const dispose of disposers.reverse()) {
           try { dispose(); } catch { /* 回滚继续释放其余工具 */ }
@@ -161,9 +243,22 @@ export class FirmwareProviderRegistry {
         dispose: () => {
           if (!active) return;
           active = false;
-          for (const name of names) registered.delete(name);
+          for (const name of names) {
+            if (sharedSlots.get(name)?.routerDispose !== undefined) continue;
+            registered.delete(name);
+          }
           for (const dispose of disposers.reverse()) {
             try { dispose(); } catch { /* 卸载时单个注销失败不阻断其他工具 */ }
+          }
+          for (const slot of sharedSlots.values()) {
+            if (!slot.claims.some((claim) => claim.providerId === provider.id)) continue;
+            slot.owners.delete(provider.id);
+            slot.definitions.delete(provider.id);
+            if (slot.owners.size === 0 && slot.routerDispose !== undefined) {
+              registered.delete(slot.publicName);
+              try { slot.routerDispose(); } catch { /* 卸载时单个注销失败不阻断其他工具 */ }
+              slot.routerDispose = undefined;
+            }
           }
         },
       });

@@ -57,8 +57,8 @@ export interface FirmwareProviderInfo {
   readonly capabilities: readonly FirmwareCapability[];
   /**
    * 可选：provider 原生工具名 → 跨平台公共工具名（必须 firmware_*）。
-   * 只为语义与芯片无关的工具声明；旧名自动保留为兼容别名。
-   * 多个 provider 注册同名公共工具时由 registry 拒绝，路由策略属于后续阶段。
+   * 只为语义与芯片无关且本 provider 真实实现的工具声明；原生名继续保留。
+   * 多个 provider 声明同一公共名时由 registry 生成选择路由；单一声明仍直接暴露。
    */
   readonly publicToolNames?: Readonly<Record<string, string>>;
 }
@@ -72,6 +72,11 @@ export interface FirmwareProviderInfo {
  */
 export interface FirmwareProvider extends FirmwareProviderInfo {
   readonly apiVersion: typeof FIRMWARE_PROVIDER_API_VERSION;
+  /**
+   * 原生名是否已属于旧命名兼容层（如 STM32 在更名前已发布 stm32_*）。
+   * true 时保留原名并把描述标为公共名的兼容别名；新 provider 省略，原生名保持正式名称。
+   */
+  readonly legacyPublicAliases?: boolean;
   detectProject(projectDir: string, options?: { readonly signal?: AbortSignal }): Promise<FirmwareProjectMatch | null>;
   register(ctx: DshContext): void;
 }
