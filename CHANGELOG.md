@@ -1,6 +1,6 @@
 # 更新日志
 
-## 0.2.2 — 2026-12-20
+## 0.2.1 — 2026-12-20
 
 ### 新增
 
@@ -28,7 +28,7 @@
 
 ### 升级
 
-- 已安装 `dsh-firmware@0.2.0`：`dsh plugin --profile desktop add dsh-firmware@0.2.2`，然后完全退出并重新启动 DSH。旧 `dsh-stm32` 用户仍按下节先卸载旧包，再安装 `dsh-firmware@0.2.2`。
+- 已安装 `dsh-firmware@0.2.0`：`dsh plugin --profile desktop add dsh-firmware@0.2.1`，然后完全退出并重新启动 DSH。旧 `dsh-stm32` 用户仍按下节先卸载旧包，再安装 `dsh-firmware@0.2.1`。
 - 原有 STM32 工程、`.ioc`、构建目录、画布、调试台布局与缓存不需要迁移；新增 ESP32 实验性支持，当前实测范围为经典 ESP32 + Windows + 串口 ROM bootloader 烧录。
 
 ## 0.2.0 — 2026-12-19

@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.2.2-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
+[![version](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
@@ -62,7 +62,7 @@ dsh plugin --profile desktop add dsh-firmware
 
 `dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-firmware` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.2`
+- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.1`
 - 卸载：`dsh plugin --profile desktop remove dsh-firmware`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
 
@@ -72,10 +72,10 @@ dsh plugin --profile desktop add dsh-firmware
 
 ```powershell
 dsh plugin --profile desktop remove dsh-stm32
-dsh plugin --profile desktop add dsh-firmware@0.2.2
+dsh plugin --profile desktop add dsh-firmware@0.2.1
 ```
 
-0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.2 在此基础上新增 ESP32 实验性支持、Provider API 与共享路由；已有 `dsh-firmware@0.2.0` 可直接安装 `dsh-firmware@0.2.2` 后完全重启 DSH。升级与变更详情见 [更新日志](CHANGELOG.md#022--2026-12-20)。
+0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在此基础上新增 ESP32 实验性支持、Provider API 与共享路由；已有 `dsh-firmware@0.2.0` 可直接安装 `dsh-firmware@0.2.1` 后完全重启 DSH。升级与变更详情见 [更新日志](CHANGELOG.md#021--2026-12-20)。
 
 ### 补齐工具链
 
