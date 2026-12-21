@@ -6,9 +6,9 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
 [![version](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
-`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与 1 个随包下发的 SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
+`dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与随包下发的 `stm32-workflow` SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 是**实验性支持**：npm 已发布 0.2.1 只有 9 项原生工具；main 上尚未发布、**仍未分配新版本号**的开发改动扩展到 21 项，不从 npm 安装即得到。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。未发布的调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布仅支持串口等通道与本地节点，变量监视明确标为不可用，混合流程会跳过变量读取而保留通道采集。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340 COM6（ESP-IDF v5.5.7，已真机建工程、编译、460800 校验烧录与采集启动日志）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；调试台接入目前只有离线与浏览器桩验证，未用真实 JTAG 探针验证调试，也不把官方支持/编译通过或桩通过冒充实机验收。
+ESP32 provider 是**实验性支持**：npm 已发布 0.2.1 只有 9 项原生工具；main 上尚未发布、**仍未分配新版本号**的开发改动扩展到 21 项，不从 npm 安装即得到。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。未发布的调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布仅支持串口等通道与本地节点，变量监视明确标为不可用，混合流程会跳过变量读取而保留通道采集。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB / CH340 COM6（ESP-IDF v5.5.7，已真机建工程、编译、460800 校验烧录与采集启动日志）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。main 同时新增随包下发的 `esp32-workflow` SKILL：把 ESP-IDF 工程的 `main` 入口、`app_`/`svc_`/`drv_` 三层组件、FreeRTOS/ISR、配置与分区事务以及 build→flash→logs 的验收边界写成硬规范。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；调试台接入目前只有离线与浏览器桩验证，未用真实 JTAG 探针验证调试，也不把官方支持/编译通过或桩通过冒充实机验收。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -515,7 +515,7 @@ src/
   engine/           引擎：工程、.ioc、生成、构建、烧录、调试、事件与面板 API
   data/             芯片数据、CubeMX 数据、时钟、搜索根、工具链配置
   commands/         7 条斜杠命令
-  skill/            随包下发的 stm32-workflow SKILL
+  skill/            随包下发的 stm32-workflow、esp32-workflow SKILL
 client/src/        调试台前端源码（按职责拆分的 plain JS + React 片段，构建时拼装）
 client/client.js   拼装产物；lib/client.js 为最终随包发布的客户端入口
 lib/                tsc 产物与复制后的资源（随包发布）

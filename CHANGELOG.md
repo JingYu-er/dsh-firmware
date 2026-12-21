@@ -17,6 +17,7 @@
 - **ESP32 调试台串口烧录更像“烧录”而不是手填 COM**：`/serial/ports` 附带板级事实里的 `esp32Ports`；调试台「构建与烧录」把烧录串口做成下拉（端口 + USB 描述），可「刷新串口」，有唯一探测证据时（本机为 COM6）自动预选，没有证据仍由用户选择；下载波特率默认 460800。ESP32 烧录前若同一个 COM 正被串口监控占着会先释放（别的端口不动），避免 esptool 打开串口失败。补充 `esp32-console-ui-units` / `esp32-debug-console-units` 回归（S495）。
 - **ESP32 烧录成功只显示「烧录完成」**：成功结果不再把整段工程一致性与 esptool 写入日志铺在调试台；仅 ESP32 串口烧录 `report.ok === true` 时显示单行「烧录完成」（成功色）并收起预选/串口说明。失败仍保留完整 message 与 errors，构建与 STM32 烧录提示不变（S496）。
 - **烧录串口下拉改用深色自绘菜单**：原生 `select` 在 Windows 展开的列表是白底，闭着虽是深色也不跟 DSH；新增通用 `D32Select` 复用探针选择那套 .d32-probe-select* 深色菜单（`listbox`、方向键/`Enter`/`Esc`、点外收起、选中 `check`），BuildCard 的串口选择不再用原生 `select`，选项仍为「COM6 · 描述 · `vid:pid`」并可刷新（S497）。
+- **ESP32 工程代码写作 SKILL「esp32-workflow」（S498）**：插件运行时现在同时注册 `stm32-workflow` 与 `esp32-workflow`（`src/skill/esp32-workflow.ts`，在 `src/index.ts` 的 skills 注入与无 inject 回退两条路径都登记）。ESP32 skill 固化 `main` 仅入口 + `components/app_*`/`svc_*`/`drv_*` 三层、Driver 唯一碰 IDF 驱动 API、`app_main`/FreeRTOS/ISR/内存/`esp_err_t` 写作规范，组件 `REQUIRES`/`PRIV_REQUIRES` 登记，`esp32_config`/`esp32_partition` 事务，`esp32_build→esp32_flash→esp32_logs` 验收与 `Hash of data verified` 证据，并写明没有 ESP32 版 `esp32_debug_run`、不做 Flash encryption/secure boot/eFuse、其它 target 编译通过不等于实机验收。README / README_EN / docs/esp32.md 同步说明；新增注册与规范断言，全量 1695 pass / 0 fail。
 
 ### 修复
 

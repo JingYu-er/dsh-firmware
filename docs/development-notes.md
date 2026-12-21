@@ -1,5 +1,15 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：新增 ESP32 工程代码写作 SKILL「esp32-workflow」（S498）
+
+用户（m02133）：“esp32的工程代码也应该像stm32的一样，有一个skill规范代码写作”。此前只有运行时的 `stm32-workflow`，ESP32 工程写码没有独立规范。
+
+做法：新增 `src/skill/esp32-workflow.ts`，导出 `ESP32_SKILL_NAME = "esp32-workflow"`、`ESP32_SKILL_CONTENT`、`registerEsp32Skill(ctx)`；注册字段沿用已验证的 SkillsService 契约（`name` / `description` / `whenToUse` / `content` / `source` / `resourceBase` / `invocation`，source 为 `dsh-firmware:src/skill/esp32-workflow.ts`）。`src/index.ts` 在 `ctx.inject(["skills"], scope)` 与没有 `inject` 的 else 分支里，同时调用 `registerStm32Skill` 与 `registerEsp32Skill`，不替换 STM32。
+
+内容六段，先讲事实与能力边界，再给红线与写作规则：先 `esp32_doctor`/`esp32_project_info`/`esp32_probe`/`esp32_target_facts`；`main/` 的 `app_main` 只做装配，新模块放 `components/app_*`、`svc_*`、`drv_*`，Driver 是唯一 include `driver/*.h` 的一层，App→Service→Driver，不反向；组件自带 `idf_component_register` 的 `REQUIRES`/`PRIV_REQUIRES`；错误返回 `esp_err_t` 并 `ESP_LOGE` 传播、启动期才 `ESP_ERROR_CHECK`；静态/有界内存、DMA heap_caps、FreeRTOS 任务/队列/超时与 `IRAM_ATTR` ISR 的 `...FromISR` 纪律；日志限量、同 UART 不混用 stdio 与 driver。红线：只改 `main/`、`components/`、自己的 CMake/配置，不碰 `build/`、`managed_components/`、IDF 安装目录；`sdkconfig(.defaults)` 只走 `esp32_config` 的 get/diff → apply+expectedHash → validate；分区只走 `esp32_partition`，OTA 走 `esp32_ota_package`，不做 Flash encryption/secure boot/eFuse 写入；先 `esp32_build`（0 error）再 `esp32_flash` 并显式 `port`、必须看到 `Hash of data verified`；`esp32_debug_session/eval/stop` 的 OpenOCD 配置不猜板型，没有 ESP32 版 `esp32_debug_run`，`firmware_debug_run` 不支持 ESP32；结论要有 `esp32_logs`/`esp32_trace`/`esp32_crash_decode` 回读证据，没有实机/探针写“未验证”。还写了标准流程、工具对照、交付自检清单与已知坑（Flash 2MB/4MB、COM6 只是本机实测举例、12/12 编译不等于实机验收）。文档：`README.md`、`README_EN.md` 开头与目录说明、`docs/esp32.md` 新增「代码写作 SKILL（esp32-workflow）」节点。
+
+验证：`npm run build` 产出 `lib/skill/esp32-workflow.js`；`commands-units.test.mjs` 新增“与 STM32 分开、覆盖 ESP-IDF 红线、宿主字段、无 skills 服务不炸、lib/index 同时登记两个 skill”断言，套件 12 pass / 0 fail；全量 `npm test` **1695 pass / 0 fail**；`npm run test:size` 通过（包体 2703.1 KB / 上限 3906.3 KB）；`npm run test:pack` 通过；`npm pack --dry-run` 可见 `lib/skill/esp32-workflow.js`（15.0 kB）。注册是宿主端代码，运行中的 DSH 要重启后技能目录才会出现 `esp32-workflow`（旧会话不用重建）。
+
 ## 2026-12-21：烧录串口下拉改用自绘深色菜单（S497）
 
 现象：用户实机截图，闭合的串口选择框已是深色，但点开后列表是白底浅字/灰字，和 DSH 调试台两张皮。

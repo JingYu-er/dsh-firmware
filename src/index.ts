@@ -16,6 +16,7 @@ import { debugSessions } from "./engine/debug-session.js";
 import { stopRtt } from "./engine/rtt.js";
 import { cleanupSerialOnTurnEnd, closeSerial } from "./engine/serial.js";
 import { registerStm32Skill } from "./skill/stm32-workflow.js";
+import { registerEsp32Skill } from "./skill/esp32-workflow.js";
 import { disposeEsp32DebugSessions } from "./tools/esp32-debug.js";
 import { setAssistRuntime, type AssistLlm, type AssistModelRoute } from "./engine/assist.js";
 import { registerWebRoutes } from "./engine/web-routes.js";
@@ -135,6 +136,7 @@ export function apply(ctx: DshContext): void {
     });
     ctx.inject(["skills"], (scope) => {
       registerStm32Skill(scope);
+      registerEsp32Skill(scope);
     });
     // 选区只读直答（S279）：面板要一次「秒回」的解释，所以单独拿 llm 服务，
     // 不挂工具、不带主会话历史。模型取宿主的默认选择，跟着主对话当前模型走。
@@ -156,6 +158,7 @@ export function apply(ctx: DshContext): void {
   } else {
     registerCommands(ctx);
     registerStm32Skill(ctx);
+    registerEsp32Skill(ctx);
   }
 
   if (typeof ctx.on === "function") {

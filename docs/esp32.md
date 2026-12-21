@@ -3,6 +3,10 @@
 ESP32 是 `dsh-firmware` 的第二个内置 provider，使用 Espressif 官方 ESP-IDF。
 当前覆盖已安装 ESP-IDF v5.5.7 声明的 **10 个正式 target 与 2 个预览 target** 的官方事实、工程创建与编译；**硬件实机验收仍只有经典 ESP32-D0WDQ6 + 4 MB + CH340 COM6**，不把“官方编译支持/已编译”写成“全系板卡已实机验收”。
 
+## 代码写作 SKILL（esp32-workflow）
+
+插件运行时会注册第二个随包 SKILL：`esp32-workflow`（与 `stm32-workflow` 并列，不替换它），给 ESP-IDF 工程写代码前加载。它把 `main/` 只做入口与 `components/` 下的 `app_` / `svc_` / `drv_` 三层、组件 CMake 的 `REQUIRES`/`PRIV_REQUIRES`、`esp_err_t` 错误处理、FreeRTOS/ISR/内存纪律、`esp32_config` 与 `esp32_partition` 事务、build→flash→logs 的验收证据写成硬规范，并明确：没有 ESP32 版 `esp32_debug_run`、不做 Flash encryption/secure boot/eFuse、画布变量监视未接入、其它 target 的编译通过不等于实机验收。主机端新增 skill 注册后需要重启 DSH 才能加载新脚本；注册代码在 `src/skill/esp32-workflow.ts`，由 `src/index.ts` 与 STM32 skill 一同注册。
+
 ## 当前能力
 
 | 工具 | 作用 |

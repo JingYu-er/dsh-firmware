@@ -9,6 +9,8 @@
 
 import { registerCommands, tokenizeCommandLine } from "../lib/commands/register.js";
 import { registerStm32Skill, STM32_SKILL_NAME, SKILL_CONTENT } from "../lib/skill/stm32-workflow.js";
+import { registerEsp32Skill, ESP32_SKILL_NAME, ESP32_SKILL_CONTENT } from "../lib/skill/esp32-workflow.js";
+import { readFileSync } from "node:fs";
 
 let pass = 0;
 let fail = 0;
@@ -187,6 +189,46 @@ await check("宿主没有 commands/skills 服务时不炸", () => {
   const bare = { tools: { register() {} }, subprocess: {}, get: () => undefined };
   registerCommands(bare);
   registerStm32Skill(bare);
+  registerEsp32Skill(bare);
+});
+
+await check("注册 ESP32 SKILL：与 STM32 分开，覆盖 ESP-IDF 代码写作红线", () => {
+  const { ctx, skills } = makeContext("D:/proj");
+  registerStm32Skill(ctx);
+  registerEsp32Skill(ctx);
+  assert(skills.size === 2, "应同时注册 STM32 与 ESP32 两个 skill");
+  const skill = skills.get(ESP32_SKILL_NAME);
+  assert(skill !== undefined, "esp32-workflow skill 没注册");
+  assert(skill.name === "esp32-workflow" && skill.name !== STM32_SKILL_NAME, "ESP32 skill 应独立命名，不覆盖 STM32");
+  assert(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(skill.name), "skill 名不符合宿主规则");
+  assert(skill.description.includes("ESP-IDF"), "description 应写明 ESP-IDF");
+  assert(typeof skill.whenToUse === "string" && skill.whenToUse.includes("ESP32"), "whenToUse 应指向 ESP32/ESP-IDF 工程");
+  for (const phrase of [
+    "app_main",
+    "components/",
+    "REQUIRES",
+    "PRIV_REQUIRES",
+    "esp_err_t",
+    "IRAM_ATTR",
+    "esp32_config",
+    "esp32_partition",
+    "esp32_build",
+    "esp32_flash",
+    "Hash of data verified",
+    "esp32_logs",
+    "esp32_crash_decode",
+    "eFuse",
+  ]) {
+    assert(skill.content.includes(phrase), "ESP32 skill 内容缺少写作/验收条款：" + phrase);
+  }
+  assert(skill.content.length > 2000, "ESP32 skill 内容过短，应是有结构的写作规范");
+  for (const field of ["name", "description", "source", "provider", "content"]) {
+    const value = field === "provider" ? (skill.provider ?? "runtime") : skill[field];
+    assert(typeof value === "string" && value.length > 0, "宿主读取 ESP32 skill 时字段 " + field + " 必须是字符串");
+  }
+  assert(ESP32_SKILL_CONTENT.includes("main/") && ESP32_SKILL_CONTENT.includes("components/"), "SKILL 内容应写清目录结构");
+  const indexSource = readFileSync(new URL("../lib/index.js", import.meta.url), "utf8");
+  assert(indexSource.includes("registerEsp32Skill") && indexSource.includes("registerStm32Skill"), "index 应把两个 skill 都注册进宿主");
 });
 
 console.log("\ncommands-units: " + pass + " pass / " + fail + " fail");
