@@ -2,7 +2,7 @@
 
 画布是调试台左侧活动栏里的流程与仪表盘工作区，采用类似 LabVIEW / Simulink 的节点—连线模型：节点读取变量、常量或运算结果，端口之间传递数值、布尔值或文本，选中节点后在右侧属性面板编辑配置。
 
-> 本文描述 **0.1.16** 的画布。活动标识为 `canvas`，页面组件、DOM 类名、CSS、本地存储键、同步频道与文档统一使用「画布 / Canvas」；变量采样引擎、探针接口和历史数据仍使用 `MonitorService`、`/monitor/state` 等名称。
+> 本文对应当前 **0.2.2** 的画布。活动标识为 `canvas`，页面组件、DOM 类名、CSS、本地存储键、同步频道与文档统一使用「画布 / Canvas」；变量采样引擎、探针接口和历史数据仍使用 `MonitorService`、`/monitor/state` 等名称。
 
 ## 命名与工程身份
 
@@ -23,15 +23,15 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 
 ## 运行与采样
 
-- 变量来源是工程构建产物中的全局变量表（ELF / DWARF，`arm-none-eabi-readelf --debug-dump=info`）。数组、结构体等容器会展开成可采样标量成员（如 `g_rtt.acID[0]`）；位域按 DWARF 偏移/位宽展开并做字节序与符号扩展。
-- 探针配置（OpenOCD 配置、速率、访问端口/AP、目标核）、ELF 配置与变量组决定采样。存在变量组时由变量组决定变量集合与间隔；旧流程没有变量组时兼容地汇总变量读取节点。变量组为空或变量不在组内会在运行前拒绝。
-- 读取走 OpenOCD Tcl 批量合并的 `mdb`，或 probe-rs CLI 后端；`direct` 默认非侵入读取，`snapshot` 在每次读取时短暂 halt / resume。状态栏展示读取耗时、实际间隔与抖动；读取失败会重连，连续失败与运行期间 ELF 变化会停止并给出分类建议。
+- 变量来源是工程构建产物中的全局变量表（ELF / DWARF）。STM32 用 `arm-none-eabi-readelf --debug-dump=info`；ESP-IDF 工程会定位构建 ELF（优先 `<工程名>.elf`，过滤零/低地址的声明符号），按 ELF 架构选用 Xtensa / RISC-V 的 ESP 工具链 `readelf`，缺失时再回退到通用 `readelf` / `llvm-readelf`。数组、结构体等容器会展开成可采样标量成员（如 `g_rtt.acID[0]`）；位域按 DWARF 偏移/位宽展开并做字节序与符号扩展。
+- 探针配置（OpenOCD 配置、速率、访问端口/AP、目标核）、ELF 配置与变量组决定采样。存在变量组时由变量组决定变量集合与间隔；旧流程没有变量组时兼容地汇总变量读取节点。变量组为空、变量不在组内或变量不可采样会在运行前拒绝。ESP-IDF 工程固定使用 `esp32-gdb` 后端，沿用调试台的 OpenOCD 配置解析，不采用 STM32 的 AP/目标核选项。
+- STM32 读取走 OpenOCD Tcl 批量合并的 `mdb`，或 probe-rs CLI 后端；`direct` 默认非侵入读取，`snapshot` 在每次读取时短暂 halt / resume。ESP32 走独立的 `Esp32DebugEngine`，通过 GDB/MI `-data-read-memory-bytes` 批量读取（每批最多 32 条命令）：画布会强制使用 `snapshot`，每次读取前暂停目标、读完后恢复运行（失败路径也会尝试恢复），不能把这条路径称为非侵入读取。状态栏展示读取耗时、实际间隔与抖动；读取失败会重连，连续失败与运行期间 ELF 变化会停止并给出分类建议。
 - 支持触发方式 `off / rising / falling / high / low`，单次或连续、保持时间、超时与预触发样本。等待触发时显示当前值，曲线用标记线标出触发时刻。
-- 变量检查器可写标量（bool、整数、f32/f64）：写入前确认，短暂暂停目标并恢复，按 ELF 字节序编码；只允许写 RAM，拒绝 Flash/系统区/选项字节，保留最近 100 条写入结果。旧 HTTP 接口为 `/monitor/write` 与 `/monitor/writes`。
-- 通道数据源节点包括串口、蓝牙（SPP/BLE）、WiFi（TCP/UDP）与 RTT；属性面板复用通道页的协议配置，检测到 N 路后生成 CH1–CHN 输出口。纯通道流程不依赖 ELF / 探针，变量与通道混用时按真实时间戳对齐。
+- 变量检查器可写标量（bool、整数、f32/f64）：只允许写 RAM，拒绝 Flash/系统区/选项字节，按 ELF 字节序编码；写入短暂暂停目标并恢复，写入后从目标地址读回并逐字节校验，成功消息为「已写入并读回确认」，保留最近 100 条写入结果。STM32 由 `write.ts` 做范围/编码并在后端内存连接上写入；ESP32 由 GDB/MI `-data-write-memory-bytes` 写入（单次不超过 64 字节），服务层仍统一做可写范围、写入后读回与比对。旧 HTTP 接口为 `/monitor/write` 与 `/monitor/writes`。
+- 通道数据源节点包括串口、蓝牙（SPP/BLE）、WiFi（TCP/UDP）与 RTT；属性面板复用通道页的协议配置，检测到 N 路后生成 CH1–CHN 输出口。纯通道流程不依赖 ELF / 探针，变量与通道混用时按真实时间戳对齐。RTT 仅面向 STM32 的 OpenOCD / probe-rs；ESP-IDF 工程不支持 RTT 数据源，流程含 RTT 节点时前端在运行前拒绝并提示改用串口、蓝牙或 WiFi。
 - 同一物理接口且配置一致的多个通道节点共享一条连接；同接口但配置冲突时在保存/运行前报错。
 - **运行、暂停/继续、清空采样**：暂停冻结当前曲线与时间轴；继续后从原图接着画，不出现暂停区间的断线；清空丢弃历史并继续接收新样本，清空后从新样本重新开始编号。
-- **记录与回放 UI 已移除**：0.1.16 画布不提供「开始记录」、历史列表、时间轴回放或采样 CSV/JSON 导出按钮。后端 `src/engine/monitor/recording.ts` 与旧 `/monitor/recording(s)` 接口保留以兼容旧客户端，画布页面不会再自动启动记录。主机自身的工具调用证据仍在调试台会话中维护，与采样记录无关。
+- **采样导出与历史回放**：画布右键菜单提供「导出采样 CSV」与「导出流程 JSON」。CSV 导出的是当前内存里的 Monitor 变量采样缓冲（序号、`时间(ms)`、`时间(ISO)` 与各采样变量的值，带 BOM），不包含通道原始流，也不是历史记录库。画布不提供「开始记录」、历史列表或时间轴回放 UI；后端 `src/engine/monitor/recording.ts` 与旧 `/monitor/recording(s)` 接口保留以兼容旧客户端，画布页面不会自动启动记录。主机自身的工具调用证据仍在调试台会话中维护，与采样记录无关。
 
 ## 节点与子流程
 
@@ -48,7 +48,7 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 ## 流程求值
 
 - 前端按采样批次对流程做拓扑求值（DAG）；循环依赖、缺失输入、未知端口与非法参数导致运行前校验失败。
-- 变量采样由后端 `MonitorService` 完成，通道数据源通过 `/wave/stream` SSE 独立读取；流程消费 `{seq, t, at, values, channels}` 样本，不阻塞探针读取。每个节点的历史供仪表盘量程与嵌入曲线使用，样本总量上限 20000。
+- 变量采样由后端 `MonitorService` 完成（按工程选择 STM32 Tcl / probe-rs 或 ESP32 GDB 后端），通道数据源通过 `/wave/stream` SSE 独立读取；流程消费 `{seq, t, at, values, channels}` 样本，不阻塞探针读取。每个节点的历史供仪表盘量程与嵌入曲线使用，样本总量上限 20000。
 - 流程每次编辑后约 300 ms 自动保存到工程 `.dsh-firmware/flow.json`；页面使用 localStorage 仅作离线兜底。关闭/刷新前的未保存保护、流程导入导出与快捷键继续可用。
 
 ## 文档格式、并发与仪表盘
@@ -68,12 +68,13 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 | 流程存储 | `src/engine/flow-store.ts` | v1/v2 → v3 迁移、revision、原子写入、`.bak`、子流程边界 |
 | 子流程求值 | `client/src/02-flow.js` | 模块展开、参数绑定、实例状态隔离、DAG 求值与绘图 |
 | 仪表盘 | `client/src/03-canvas-dashboard.js` | 视图切换、卡片布局、编辑与撤销 |
-| 采样引擎 | `src/engine/monitor/service.ts` | 轮询、环形缓冲、状态机；与页面命名解耦 |
-| 符号/连接/解码 | `src/engine/monitor/elf-dwarf.ts`、`openocd.ts`、`probe-rs-cli.ts`、`decode.ts` | DWARF 符号、批量读取与标量解码 |
-| 写入 | `src/engine/monitor/write.ts` | 范围校验、字节序编码、可写地址限制 |
+| 采样引擎 | `src/engine/monitor/service.ts` | 轮询、环形缓冲、状态机、后端选择与写入后读回；与页面命名解耦 |
+| 符号/连接/解码 | `src/engine/monitor/elf-dwarf.ts`、`openocd.ts`、`probe-rs-cli.ts`、`decode.ts` | STM32 / ESP32 ELF 变量解析、批量读取与标量解码；ESP-IDF 工程定位构建 ELF 并按架构选 readelf |
+| ESP32 后端 | `src/engine/monitor/esp32-gdb.ts` | 独立 `Esp32DebugEngine` 的 GDB/MI 快照读写、暂停/恢复及与调试台的探针互斥 |
+| 写入 | `src/engine/monitor/write.ts` | STM32 范围校验、字节序编码、可写地址限制；统一写入后读回由采样引擎执行 |
 | 旧记录兼容 | `src/engine/monitor/recording.ts` | JSONL 记录库与历史读取，旧 API 仍可调用；当前画布无 UI 入口 |
 
-新增芯片或后端时实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可；对外服务不依赖新页面命名。非 STM32 工程可通过 provider 的 `locate()` 定位自己的构建产物。
+新增芯片或后端时实现 `MonitorSymbolProvider` / `MonitorBackend` 并注册即可；对外服务不依赖新页面命名。非 STM32 工程可通过 provider 的 `locate()` 定位自己的构建产物。当前内置 `openocd-tcl`、`probe-rs-cli` 与 `esp32-gdb` 后端，ESP-IDF 工程由 Web API 强制选择 `esp32-gdb`。
 
 ## Web API
 
@@ -82,7 +83,7 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 - **`GET /canvas/flow?projectDir=...`**：读取流程与 revision；旧 `GET /monitor/flow` 为兼容别名。
 - **`POST /canvas/flow`**：请求体 `{ projectDir, flow, expectedRevision, force? }`，返回 `{ document, migrated:false, path, revision }` 或 409 冲突；旧 `POST /monitor/flow` 为别名。
 - **`GET /canvas/dashboard?projectDir=...`** / **`POST /canvas/dashboard`**：读取/保存仪表盘；旧 `/monitor/dashboard` 为别名。
-- 运行控制仍由采样引擎提供：`POST /monitor/start`（`projectDir, variables, intervalMs?, backend?, elfPath?, provider?, mode?, trigger?, accessPort?, targetName?`）、`pause`、`resume`、`stop`、`clear`、`probe-test`、`targets`，`GET /monitor/state?since=<seq>` 增量读取。
+- 运行控制仍由采样引擎提供：`POST /monitor/start`（`projectDir, variables, intervalMs?, backend?, elfPath?, provider?, configFile?, adapterSpeed?, mode?, trigger?, accessPort?, targetName?`）、`pause`、`resume`、`stop`、`clear`、`probe-test`、`targets`，`GET /monitor/state?since=<seq>` 增量读取。ESP-IDF 工程忽略请求里的 STM32 后端选择，固定走 `esp32-gdb`。
 - **`GET /monitor/symbols?projectDir=...&elfPath=...`**：解析当前 ELF 可采样变量表。
 - `POST /monitor/write` / `GET /monitor/writes`：写入变量与最近写入记录。
 - `GET /monitor/recording`、`GET /monitor/recordings`、`GET /monitor/recording?file=...` 等旧记录接口保留兼容；当前页面不调用。
@@ -90,9 +91,10 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 
 ## 会话与互斥
 
-- 画布变量采样复用 `debugSessions` 的 OpenOCD 探针会话，owner 为 `"monitor"`；空闲 5 分钟、总时长 12 小时，读内存会 `touch()`。
-- 打开 `/debug/session`、烧录 `/flash` 前先停止采样；其他调试 / RTT / probe-rs 会话占用探针时启动返回 409 并提示先释放占用方。
-- `turn/end` 不关闭 owner 为 `"monitor"` 的会话；会话销毁或插件卸载时才清理。
+- STM32 画布变量采样复用 `debugSessions` 的 OpenOCD 探针会话，owner 为 `"monitor"`；空闲 5 分钟、总时长 12 小时，读内存会 `touch()`。
+- ESP32 画布使用独立的 `esp32MonitorEngine`（owner 为 `"monitor"`），不借用调试台/Agent 调试会话；空闲与总时长租约均为 24 小时，采样中的 GDB 交互会刷新空闲计时。启动 Monitor 前会检查共用调试引擎是否有活动会话，调试台和 `esp32_debug_session` 启动前也会检查 `isEsp32MonitorActive()`；冲突时先停止采样或先退出调试，不会抢占同一个探针。
+- 打开 `/debug/session`、烧录 `/flash` 前先停止采样；其他调试 / RTT / probe-rs 会话占用探针时启动返回 409 并提示先释放占用方。STM32 采样会话由 `debugSessions` 的 `monitor` owner 管理；ESP32 采样会话由 `esp32MonitorEngine` 管理，停止采样会关闭该 GDB 会话并释放探针。
+- `turn/end` 不关闭画布采样：STM32 的 `monitor` owner 被保留，ESP32 的 `esp32MonitorEngine` 也不是调试台/Agent 使用的 `esp32DebugEngine`；会话销毁或插件卸载时 `monitorService.stop` 会清理，页面也可显式停止。
 
 ## 测试
 
@@ -100,6 +102,6 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 - `test/flow-store-units.test.mjs`：v1/v2 → v3 迁移、损坏/未来版本拒绝、规范化、原子读写与 `.bak`、revision。
 - `test/subflow-units.test.mjs` **S481**、`test/subflow-advanced-units.test.mjs` **S482**：定义/动态端口/参数绑定/实例隔离、选区封装与编辑器；多层嵌套、递归/深度/预算校验、接口/参数管理、模块库导入导出。
 - `test/client-debug-units.test.mjs`：画布入口、流程求值、曲线/图表、监视表隐藏列、普通滚轮与样式回归等界面断言（含 S483–S488 等）；子流程前端断言在 S481 / S482。
-- `test/monitor-*units.test.mjs`：采样状态机、触发、重连、写变量、旧记录库与只读访问；`test/project-conf-units.test.mjs`：工程清单身份、原子写入、改名与旧索引处理。
-- `node test/run-units.mjs`：0.1.16 全量 **1568 通过，0 失败**（116 个 `*-units.test.mjs` 套件及 schema 守卫）；`npm run build` 与 `node scripts/pack-size.mjs` 通过（3552.2 KB / 上限 3906.3 KB）。
-- 真实硬件回归（ST-Link + STM32F103C8T6）：RTT 实时数据、暂停/继续、清空、自动排版与曲线交互；真实 demo ELF 验证 Agent 工具及其 undo。测试结束应停止采样并确认无残留 `openocd` 进程。
+- `test/monitor-*units.test.mjs`：采样状态机、触发、重连、写变量、旧记录库与只读访问；`test/esp32-monitor-units.test.mjs`：ESP-IDF 符号/后端选择、独立 GDB 会话、快照读取与恢复、写后读回、调试台互斥；`test/project-conf-units.test.mjs`：工程清单身份、原子写入、改名与旧索引处理。
+- `node test/run-units.mjs`：0.2.2 全量 **130 个套件、1708 项通过，0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`node scripts/pack-size.mjs` 通过（2715.0 KB / 上限 3906.3 KB，解包 10135.2 KB / 394 文件）。
+- 真实硬件回归（ST-Link + STM32F103C8T6）：RTT 实时数据、暂停/继续、清空、自动排版与曲线交互；真实 demo ELF 验证 Agent 工具及其 undo。ESP32 侧（经典 ESP32 + 外部 J-Link V9 + OpenOCD/GDB，S507 经浏览器桥真实页面）验证了变量列表、连续采样、暂停/继续、清空、监视表、数值显示、实时曲线、CSV 导出、写入 1234 后读回并恢复 0、停止释放探针与调试台互斥；这张经典板之外的 target、板载无线数据通道仍不在该轮实机验收范围内。测试结束应停止采样并确认无残留 `openocd` 进程。

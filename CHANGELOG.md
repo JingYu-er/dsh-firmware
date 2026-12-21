@@ -7,6 +7,10 @@
 - **`esp32_trace apptrace` 拒绝含空格的 traceFile**：`runOpenOcdAppTrace` 和工具入口此前用 ASCII 白名单校验路径，带空格或中文的临时目录会被直接拒绝，导致使用带空格 `TEMP` 的机器上 `esp32-observability-units` 的 3 个 apptrace 用例失败。现在 OpenOCD telnet 命令继续走 Jim Tcl 解析：普通路径保持原样，含空格等字符的 `file://` 参数自动用花括号引用为单个词，仅拒绝花括号与控制字符。观测单测改用带空格的目录验证真实 TCP 交互，非法路径改用换行字符验证；`npm run build`、`npm run typecheck` 通过，`npm test` 130 套件 / 1708 项通过 / 0 失败，`test:size` 包体 2715.0 KB / 解包 10135.2 KB / 394 文件且护栏通过，`test:pack` 通过。
 - **串口假桥测试夹具偶发 `bridge-crashed`**：验证该修复时，`serial-fake-bridge.mjs` 在大约每十次运行中出现一次退出 1。其 `status.json` 用固定 `.tmp` 名写入，Windows 上引擎读句柄未关闭时 `renameSync` 可能短暂 EPERM/EBUSY。假桥现在用 pid+序号的临时名，并对 EPERM/EBUSY/EACCES 重试；观测套件在正常 TEMP 与带空格 TEMP 下各连跑 5 次 / 3 次均 24 pass / 0 fail。
 
+### 文档
+
+- **画布说明从 0.1.16 快照更新到 0.2.2**：`docs/canvas.md` 补上 ESP-IDF ELF 定位与架构对应的 `readelf`、ESP32 的 `esp32-gdb` GDB/MI 快照后端（暂停/恢复、每批最多 32 条读取命令、写入后读回、与调试台互斥）、ESP32 不支持 RTT 数据源、独立 Monitor 会话的 24 小时租约，以及轮询与页面行为；修正过时的「无采样导出」说法，改为画布右键菜单可导出当前 Monitor 采样缓冲 CSV 与流程 JSON（仍无历史记录/时间轴回放 UI）；同步分层表、Web API 参数与 0.2.2 验收统计（130 套件 / 1708 项通过，包体 2715.0 KB）。
+
 ## 0.2.2 — 2026-12-21
 
 本版在 0.2.1 的 Provider API 与 ESP32 实验性支持上，补齐 ESP32 调试、配置/部署、画布变量 Monitor、浏览器体验与开发工具链修复。
