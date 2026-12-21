@@ -15,6 +15,7 @@
 - **共享路由与能力声明**：新增三个公共映射 `firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop`（STM32/ESP32 自动选路），ESP32 `capabilities` 声明 debug/register-read/watch/firmware-package 等已实现能力。工具计数：ESP32 原生 21 + 6 个共享公共路由 = 27；STM32 直接登记 51；registry 共 **78** 个不重名工具。`esp32_debug_watch`/`esp32_trace` 不与 STM32 不同语义工具强行合并，`esp32_debug_run` 未实现。
 - **ESP32 接入调试台面板**：前端按工程的 `console/provider` 结果切到 ESP32，加载完成前不触达 STM32 监视/外设树接口。调试页复用 OpenOCD + GDB 会话，支持启停、续租、继续/暂停/单步、构建、显式串口烧录、可选 OpenOCD 板级配置、变量/局部量、调用栈、断点与条件、Xtensa/RISC-V 通用寄存器以及值监视/硬件观察点。`refreshScopes` 的 GDB Python 探测被拒后回落到白名单只读 `print`；无断点启动时 ESP32 临时断点设在入口符号 `app_main`。画布中 ESP32 变量监视明确显示“变量不可用”并拒绝变量专用动作；普通串口等通道照常采集，混合流程会提示跳过变量读取而只运行通道/本地节点。ESP32 烧录串口由用户在串口列表选择；只按真实探测过的板级事实预选唯一端口，没有证据不猜。该面板目前经离线单测与静态浏览器桩验证，真实 JTAG 探针与实机 GDB 仍未验收。
 - **ESP32 调试台串口烧录更像“烧录”而不是手填 COM**：`/serial/ports` 附带板级事实里的 `esp32Ports`；调试台「构建与烧录」把烧录串口做成下拉（端口 + USB 描述），可「刷新串口」，有唯一探测证据时（本机为 COM6）自动预选，没有证据仍由用户选择；下载波特率默认 460800。ESP32 烧录前若同一个 COM 正被串口监控占着会先释放（别的端口不动），避免 esptool 打开串口失败。补充 `esp32-console-ui-units` / `esp32-debug-console-units` 回归（S495）。
+- **ESP32 烧录成功只显示「烧录完成」**：成功结果不再把整段工程一致性与 esptool 写入日志铺在调试台；仅 ESP32 串口烧录 `report.ok === true` 时显示单行「烧录完成」（成功色）并收起预选/串口说明。失败仍保留完整 message 与 errors，构建与 STM32 烧录提示不变（S496）。
 
 ### 修复
 

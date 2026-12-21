@@ -1,5 +1,13 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：ESP32 烧录成功只显示「烧录完成」（S496）
+
+现象：用户实机烧录成功后截图，结果区铺了预选说明、整段 `outcome.message`（工程一致性各条、逐段 Writing、Hash of data verified、Hard resetting…）——内容虽是真实验证证据，但调试台不需要展开。用户要求“这里显示的字太多了，只显示烧录完成就行了”。
+
+改法：`BuildCard.run` 在拿到报告后判定 `const esp32FlashDone = path === "flash" && isEsp32 && report.ok === true;`：成功时 `setNote("烧录完成")` 并用 `--d32-ok` 成功色单行显示，同时由新状态 `esp32Flashed` 收起 `portsNote` 与下方串口说明，结果区只剩「烧录完成」；失败仍显示完整 `report.message` 和最多 5 条 errors，构建与 STM32 烧录提示不变。开始 `run` 或改选串口时会复位 `esp32Flashed`，再次烧录会重新显示进行中/失败详情。
+
+验证：`npm run build`、`node --check client/src/01-core.js`；`esp32-console-ui-units` 加断言（`esp32FlashDone`、成功只 setNote「烧录完成」、收起说明、成功色）。`esp32-console-ui-units` + `client-debug-units` 共 204 pass / 0 fail；全量测试 1694 pass / 0 fail（复跑；wave-buckets 的 S357 时序 flake 首跑偶现，单独与复跑通过）。该项为纯前端提示收口，服务端烧录校验/日志仍保留。
+
 ## 2026-12-21：ESP32 调试台补串口选择、板级事实预选与烧录前释放串口（S495）
 
 现象：用户截图里「构建与烧录」只剩一个要求手填 `烧录串口，例如 COM6` 的输入框，没有探测记录时「烧录」一直灰着，看起来像没做串口烧录，于是问“这块是不是得加一个串口烧录的功能”。实际按钮已有，`POST /flash` 的 ESP32 分支走 `runEsp32FlashForConsole` → `idf.py -p PORT -b BAUD flash` 并要求校验证据；问题是端口只能手输、空着时按钮禁用且缺少解释，且用户不知道填哪个 COM。

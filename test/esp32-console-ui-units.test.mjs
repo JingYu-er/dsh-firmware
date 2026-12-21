@@ -33,6 +33,11 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.ok(client.includes("只预选有探测证据的 ESP32 串口"), "没有探测记录时让用户自己选 COM 口");
   assert.ok(client.includes('scanningPorts ? "扫描中…" : "刷新串口"'), "可重新扫描串口");
   assert.ok(client.includes('"烧录串口（ESP32 串口烧录，走 ROM bootloader）"'), "烧录串口选择与 OpenOCD 调试配置明确分开");
+  assert.ok(client.includes('const esp32FlashDone = path === "flash" && isEsp32 && report.ok === true;'), "只对成功的 ESP32 串口烧录收口提示");
+  assert.ok(client.includes('setNote(esp32FlashDone ? "烧录完成" : report.message);'), "烧录成功只显示「烧录完成」，失败仍显示完整报告");
+  assert.ok(client.includes("esp32Flashed || portsNote === \"\" ? null : e("), "烧录成功后收起预选说明");
+  assert.ok(client.includes('esp32Flashed ? null : e("div"'), "烧录成功后收起串口说明，只留「烧录完成」");
+  assert.ok(client.includes('color: esp32Flashed ? "var(--d32-ok)" : undefined'), "烧录完成用成功色显示");
 });
 
 test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不保留 ARM 专用过滤", () => {
