@@ -8,7 +8,16 @@
 
 S502 的真正修复在 `EspMiClient.connect()`：`-gdb-set mi-async on` 之后、`-target-select extended-remote` 之前加入 `check(await this.send("-gdb-set remotetimeout 10", options.timeoutMs), "gdb 握手")`；`test/esp32-debug-units.test.mjs` 增加“remotetimeout 必须先于 target-select”的顺序断言。`npm run build` 后，`node --test test/esp32-debug-units.test.mjs` **14 pass / 0 fail**（含新断言）；全量 `npm test` **1696 pass / 0 fail**。
 
-真实硬件验证（`_scratch/esp32-engine-real-test.mjs`，直接实例化构建产物 `lib/engine/esp32/debug.js` 的 `Esp32DebugEngine`，不是假 GDB）：`ENGINE_START ok=true active=true gdbPort=3333 openocdPid=21984 gdbPid=31524 state=stopped`；`$pc` 输出 `0x40083ee1 <esp_ptr_executable+5>`；`info threads` 列出 IDLE1/IDLE0（Running @CPU1/CPU0）、main、ipc1、ipc0，`bt` 读到 `esp_ptr_executable:35 → ?? → prvIdleTask:4350 → vPortTaskWrapper:143`；`monitor resume` 返回 ok、状态 running；`engine.stop()` 返回 ok 并释放 OpenOCD/GDB 进程，退出后无残留。底层引擎已实机通；当前重启前的宿主仍加载 S501（旧引擎），必须再次重启才能让 `esp32_debug_session` 和调试台加载 S502；通过浏览器桥的调试台按钮验收尚未完成。
+真实硬件验证（`_scratch/esp32-engine-real-test.mjs`，直接实例化构建产物 `lib/engine/esp32/debug.js` 的 `Esp32DebugEngine`，不是假 GDB）：`ENGINE_START ok=true active=true gdbPort=3333 openocdPid=21984 gdbPid=31524 state=stopped`；`$pc` 输出 `0x40083ee1 <esp_ptr_executable+5>`；`info threads` 列出 IDLE1/IDLE0（Running @CPU1/CPU0）、main、ipc1、ipc0，`bt` 读到 `esp_ptr_executable:35 → ?? → prvIdleTask:4350 → vPortTaskWrapper:143`；`monitor resume` 返回 ok、状态 running；`engine.stop()` 返回 ok 并释放 OpenOCD/GDB 进程，退出后无残留。当时重启前的宿主仍加载 S501（旧引擎），必须再次重启才能让 `esp32_debug_session` 和调试台加载 S502。
+
+用户再次重启（新 GUI 端口 `http://127.0.0.1:4659`）后完成浏览器桥实测。先在宿主内直接调用 `esp32_debug_session start` → 会话就绪（esp32 / xtensa，GDB 3333）；`esp32_debug_eval` 3 项命令、`$pc`、`esp32_debug_stop` 均成功。随后按 `docs/browser-bridge.md` 重建 harness 并起 `dev-bridge.cjs --port 8801 --api http://127.0.0.1:4659`，用 `bridge-login.cjs --api http://127.0.0.1:4659 --target "http://127.0.0.1:8801/index.html?real=1&session=session-f1ab9e3f-134f-4022-93a8-bf5314b409bc"` 注入 Cookie，在 ego 浏览器打开桥页、工程选 `esp32-demo`、OpenOCD 配置填 `_scratch/esp32-jlink-openocd.cfg`：
+
+- 点「调试」约 8.5 s 后停在 `已停在 app_main · main/esp32-demo.c:32 · app_main`；变量区显示 `config`、`__func__ = "app_main"` 等，调用栈为 `app_main → main_task → vPortTaskWrapper`。
+- 「继续」→ `运行中（命中断点会自动停住）`；「暂停」→ `暂停 · D:/Espressif/esp-idf/components/esp_hw_support/cpu.c:64 · esp_cpu_wait_for_intr`，调用栈为该空闲帧；「复位」走 `monitor reset halt` 后停 `esp_cpu_wait_for_intr`（不是 `app_main`）；「停止」→「调试已停止」并可从按钮重新开启。
+- 点击源码行号槽在第 42 行加断点；「继续」命中 → `已暂停 · main/esp32-demo.c:42 · app_main`，源码停在 `ESP_ERROR_CHECK(uart_driver_install(...))`，断点行显示 `1×`。从 line 42「步过」到 line 43；在 line 43 `uart_param_config(...)` 处「步入」，落在工程外 IDF 后 UI 自动跳过并显示 `步过 · main/esp32-demo.c:43 · app_main（工程外调用）`，`err_rc_=0`。
+- 展开「寄存器」显示 Xtensa `pc/a0/a1/...`（如 `pc=0x400d8a9c`）；「监视」加 `$pc` 后手动悬停「采样」显示 `(void *) 0x400d8a7c <app_main+32>`，继续单步后随寄存器更新。点调用栈首帧会打开 `esp32-demo.c`。测试后删除 $pc 监视和 line42 断点、停止会话，确认无 openocd/gdb 进程、3333 无监听；截图存 `_scratch/bridge-esp32-debug-verified.png`。
+
+本轮未实机逐项验收：变量/内存写入、条件断点、硬件观察点、步出、断线恢复、应用层烧录按钮点击（ESP32 烧录另有 S495 真机证据）；不把已通过的这几条写成“所有调试功能全部验收”。
 
 ## 2026-12-21：去掉烧录串口下方的长说明（S500）
 
