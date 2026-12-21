@@ -4372,6 +4372,136 @@ function ensureDebugStyleTag() {
       );
     }
 
+    /** 深色自绘下拉（S497）：Windows 原生 select 的弹层泛白；沿用探针选择那套 d32-probe-select 样式与键盘操作。 */
+    function D32Select(props) {
+      const options = Array.isArray(props.options) ? props.options : [];
+      const [menuOpen, setMenuOpen] = useState(false);
+      const [activeIndex, setActiveIndex] = useState(0);
+      const [menuRect, setMenuRect] = useState(null);
+      const rootRef = useRef(null);
+      const triggerRef = useRef(null);
+      const selected = options.find((option) => option.value === props.value) ?? options[0] ?? { value: "", label: "" };
+      const blocked = props.disabled === true || options.length === 0;
+      const openMenu = () => {
+        if (blocked) return;
+        setActiveIndex(Math.max(0, options.findIndex((option) => option.value === props.value)));
+        const trigger = triggerRef.current;
+        if (trigger !== null) {
+          const rect = trigger.getBoundingClientRect();
+          setMenuRect({
+            left: Math.round(rect.left),
+            top: Math.round(rect.bottom + 4),
+            width: Math.max(Math.round(rect.width), 300),
+            maxHeight: Math.max(120, Math.min(260, Math.round(window.innerHeight - rect.bottom - 12))),
+          });
+        }
+        setMenuOpen(true);
+      };
+      const choose = (value) => {
+        setMenuOpen(false);
+        if (value !== props.value) props.onChange?.(value);
+      };
+      const onKeyDown = (event) => {
+        if (event.key === "Escape") {
+          if (menuOpen) {
+            event.preventDefault();
+            setMenuOpen(false);
+          }
+          return;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          if (!menuOpen) {
+            openMenu();
+            return;
+          }
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          setActiveIndex((index) => (index + step + options.length) % options.length);
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (!menuOpen) {
+            openMenu();
+            return;
+          }
+          const option = options[activeIndex];
+          if (option !== undefined) choose(option.value);
+        }
+      };
+      useEffect(() => {
+        if (!menuOpen) return undefined;
+        const onPointerDown = (event) => {
+          if (rootRef.current !== null && !rootRef.current.contains(event.target)) setMenuOpen(false);
+        };
+        document.addEventListener("pointerdown", onPointerDown, true);
+        const onScroll = (event) => {
+          if (rootRef.current !== null && rootRef.current.contains(event.target)) return;
+          setMenuOpen(false);
+        };
+        const onResize = () => setMenuOpen(false);
+        window.addEventListener("scroll", onScroll, true);
+        window.addEventListener("resize", onResize);
+        return () => {
+          document.removeEventListener("pointerdown", onPointerDown, true);
+          window.removeEventListener("scroll", onScroll, true);
+          window.removeEventListener("resize", onResize);
+        };
+      }, [menuOpen]);
+      return e(
+        "div",
+        { ref: rootRef, className: "d32-probe-select", onKeyDown: onKeyDown, style: props.style },
+        e(
+          "button",
+          {
+            type: "button",
+            ref: triggerRef,
+            className: "d32-probe-select-trigger",
+            "aria-haspopup": "listbox",
+            "aria-label": props.ariaLabel,
+            "aria-expanded": menuOpen ? "true" : "false",
+            disabled: blocked,
+            onClick: () => {
+              if (menuOpen) setMenuOpen(false);
+              else openMenu();
+            },
+            title: props.title,
+          },
+          e("span", { className: "d32-probe-select-value", style: props.muted === true ? { opacity: 0.55 } : undefined }, String(selected.label ?? "")),
+          icon("chevron-down", { className: "codicon d32-probe-select-caret" }),
+        ),
+        menuOpen
+          ? e(
+              "div",
+              {
+                className: "d32-probe-select-menu",
+                role: "listbox",
+                "aria-label": props.ariaLabel,
+                style: menuRect === null ? undefined : { left: menuRect.left + "px", top: menuRect.top + "px", width: menuRect.width + "px", maxHeight: menuRect.maxHeight + "px" },
+              },
+              options.map((option, index) =>
+                e(
+                  "button",
+                  {
+                    key: "d32-select-" + String(option.value) + "-" + String(index),
+                    type: "button",
+                    role: "option",
+                    "aria-selected": option.value === props.value ? "true" : "false",
+                    "data-active": index === activeIndex ? "1" : "0",
+                    className: "d32-probe-select-option",
+                    title: option.title ?? option.label,
+                    onMouseEnter: () => setActiveIndex(index),
+                    onClick: () => choose(option.value),
+                  },
+                  e("span", { className: "d32-probe-select-check", "aria-hidden": "true" }, option.value === props.value ? icon("check") : null),
+                  e("span", { className: "d32-probe-select-option-text" }, option.label),
+                ),
+              ),
+            )
+          : null,
+      );
+    }
+
     function BuildCard(props) {
       const [busy, setBusy] = useState("");
       const [note, setNote] = useState("");
@@ -4447,6 +4577,15 @@ function ensureDebugStyleTag() {
           { key: key, type: "button", disabled: disabled || blocked === true, onClick: onClick, className: "d32-build-btn", title: blocked === true ? (key === "flash" ? "先填写 ESP32 烧录串口" : "先填写 OpenOCD 配置") : undefined },
           label,
         );
+      const portOptions = [{ value: "", label: ports.length === 0 ? "未发现串口，点右侧刷新" : "选择烧录串口…" }];
+      if (chosenPort !== "" && !ports.some((item) => portLabelOf(item) === chosenPort)) {
+        portOptions.push({ value: chosenPort, label: chosenPort + "（已保存）", title: chosenPort + "（不在当前枚举列表里）" });
+      }
+      ports.forEach((item) => {
+        const name = portLabelOf(item);
+        const detail = portDetailOf(item);
+        portOptions.push({ value: name, label: name + (detail === "" ? "" : " · " + detail), title: name + (detail === "" ? "" : " · " + detail) });
+      });
       return e(
         "div",
         { style: { padding: "0", fontSize: "12px" } },
@@ -4473,27 +4612,20 @@ function ensureDebugStyleTag() {
           }),
           e("label", { style: { opacity: 0.7 } }, "烧录串口（ESP32 串口烧录，走 ROM bootloader）"),
           e("div", { style: { display: "flex", gap: "5px" } },
-            e("select", {
+            e(D32Select, {
               value: chosenPort,
+              options: portOptions,
               title: ports.length > 0 ? portTitleOf(ports) : "点「刷新串口」列出本机串口",
-              onChange: (event) => {
-                setPort(event.target.value);
+              ariaLabel: "烧录串口选择",
+              muted: chosenPort === "",
+              disabled: scanningPorts || (ports.length === 0 && chosenPort === ""),
+              onChange: (nextPort) => {
+                setPort(nextPort);
                 setNote("");
                 setErrors([]);
                 setEsp32Flashed(false);
               },
-              style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: 0 }),
-            },
-              e("option", { value: "" }, ports.length === 0 ? "未发现串口，点右侧刷新" : "选择烧录串口…"),
-              chosenPort !== "" && !ports.some((item) => portLabelOf(item) === chosenPort)
-                ? e("option", { value: chosenPort }, chosenPort + "（已保存）")
-                : null,
-              ports.map((item) => {
-                const name = portLabelOf(item);
-                const detail = portDetailOf(item);
-                return e("option", { key: name, value: name, title: detail }, name + (detail === "" ? "" : " · " + detail));
-              }),
-            ),
+            }),
             e("button", { type: "button", style: Object.assign({}, debugStyles.button, { flex: "0 0 auto", width: "auto" }), disabled: scanningPorts, onClick: () => { void refreshPorts(); }, title: "重新扫描本机串口" }, scanningPorts ? "扫描中…" : "刷新串口"),
           ),
           e("div", { style: { display: "flex", alignItems: "center", gap: "5px" } },

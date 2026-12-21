@@ -1,5 +1,15 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：烧录串口下拉改用自绘深色菜单（S497）
+
+现象：用户实机截图，闭合的串口选择框已是深色，但点开后列表是白底浅字/灰字，和 DSH 调试台两张皮。
+
+根因：S495 的烧录串口是用原生 `<select>` + `<option>`；`.d32-page select` 的变量只染了闭合控件，Windows Chromium 的展开弹层走系统原生白色列表，不吃这层背景/文字色。项目里探针选择早有注释“自绘下拉，避免 Windows 原生 select 的白色弹层与 DSH 深色界面不一致”，即同一问题已有成熟的 `.d32-probe-select*` 方案，这次没沿用。
+
+改法：`client/src/01-core.js` 新增 `D32Select(props)`，沿用 `.d32-probe-select` / `-trigger` / `-menu` / `-option` 的深色变量和 fixed 定位；带 `listbox`/`option` ARIA、上下键/Enter/Space/Esc 操作、外部 pointerdown 与外部 scroll/resize 自动收起、选中项 check。`BuildCard` 不再渲染原生 `e("select", …)`，改 `e(D32Select, { value: chosenPort, options: portOptions, ariaLabel: "烧录串口选择", muted: chosenPort === "", disabled: scanningPorts || (ports.length === 0 && chosenPort === ""), onChange: … })`；`portOptions` 依次为「选择烧录串口…」/「未发现串口，点右侧刷新」、已保存但不在枚举里的 `COMx（已保存）`、带 `COMx · 描述 · vid:pid` 的真实端口。选中后仍走原来的 onChange（清 note/errors、复位 `esp32Flashed`），烧录/自动预选行为不变。
+
+验证：`node --check client/src/01-core.js`、`npm run build`；`esp32-console-ui-units` 的新断言检查 BuildCard 使用 `e(D32Select, {` 且不再含原生 `e("select", {`，`D32Select` 存在并使用 `d32-probe-select-caret`；`esp32-console-ui-units` + `client-debug-units` 204 pass / 0 fail；全量 `npm test` **1694 pass / 0 fail**。纯前端改动，刷新页面即可（若页面已缓存旧脚本再重启 DSH）。
+
 ## 2026-12-21：ESP32 烧录成功只显示「烧录完成」（S496）
 
 现象：用户实机烧录成功后截图，结果区铺了预选说明、整段 `outcome.message`（工程一致性各条、逐段 Writing、Hash of data verified、Hard resetting…）——内容虽是真实验证证据，但调试台不需要展开。用户要求“这里显示的字太多了，只显示烧录完成就行了”。

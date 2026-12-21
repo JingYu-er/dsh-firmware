@@ -38,6 +38,11 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.ok(client.includes("esp32Flashed || portsNote === \"\" ? null : e("), "烧录成功后收起预选说明");
   assert.ok(client.includes('esp32Flashed ? null : e("div"'), "烧录成功后收起串口说明，只留「烧录完成」");
   assert.ok(client.includes('color: esp32Flashed ? "var(--d32-ok)" : undefined'), "烧录完成用成功色显示");
+  const card = client.slice(client.indexOf("function BuildCard("), client.indexOf("/** .ioc 与生成代码是否同步"));
+  assert.ok(card.includes("e(D32Select, {"), "烧录串口用自绘深色下拉，不再用原生 select");
+  assert.equal(card.includes('e("select", {'), false, "BuildCard 里不能留 Windows 原生白底下拉");
+  assert.ok(client.includes("function D32Select(props)"), "D32Select 复用探针选择的 d32-probe-select 样式");
+  assert.ok(client.includes('icon("chevron-down", { className: "codicon d32-probe-select-caret" })'), "触发按钮用和探针下拉一致的箭头");
 });
 
 test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不保留 ARM 专用过滤", () => {
