@@ -20,6 +20,7 @@
 - **蓝牙 SPP 设备清单串口污染**：通道页和画布蓝牙节点原先直接把系统全部串口当作已配对 SPP 设备，甚至真实扫描返回 0 个蓝牙串口后仍可列出并尝试打开 Intel AMT、普通 CH340 等端口。现在 SPP 使用独立 `btPorts` 清单，未扫描、扫描失败或无配对设备时不会回退到普通串口；只有扫描到的真实蓝牙虚拟端口才可打开。
 - **通道提示跨来源残留**：串口端口计数、BLE 扫描数量等提示原先是同一字符串状态，切到 WiFi 后仍会显示“BLE 设备 N 个”。提示现在带来源归属，只显示当前数据源所属的测量结果。
 - **带缓冲切换通道页的崩溃**：通道流程运行后刷新再切到通道页，波形缓冲可能先于绘图 ref 挂载返回；`plotRect` 此时不再读取 `null`，按当前尺寸安全计算首帧，保留原有测距与框选行为。
+- **调试台首帧不挂 ref 导致整页跟着滚、右栏一直定位会话**：工程 override 非空时 `Channels` 的 pending 首帧根节点没有 `shellRef`，而 `useHostRect` / `useFitHeight` / `useChatSessionId` / `useComposerBridge` 的挂载 effect 只跑一次，识别完成后不再重测；`hostRect` 停在 null、不写 `position: fixed`，内容把整页撑高；右栏同时卡在「正在定位当前会话…」。现在 pending 与正式分支共用同一 `div.d32-app`、都挂 `shellRef`，并补了 `client-debug-units` 回归（S489）。
 
 ### 明确未做与范围
 
@@ -31,7 +32,7 @@
 - 既有真机验收保留：经典 ESP32-D0WDQ6/rev1.1/4MB/COM6 上官方工具链与共享 `firmware_doctor → esp32_probe → esp32_assets → firmware_build → firmware_flash → esp32_logs` 全部通过，真实烧录校验证据与启动日志齐全；target 事实 246 宏/7 未求值/16 区间、缓存与一致性四项均通过。其它型号未用于实物操作。
 - 本机官方 IDF v5.5.7 安装全 target 官方工具链后，走打包后的真实工具定义：`esp32_target_matrix` 列出 10 正式 + 2 硬件预览，Linux 主机预览单列，12 个 MCU 的 GCC 均找到；`esp32_target_facts(refresh)` 与 `esp32_doctor` 12/12 成功。真实 `esp32_project_create → esp32_build` 对 **10 个正式 + 2 个预览 target 全部成功（12/12 create、12/12 build，0 失败）**，预览的 h21/h4 返回 `listing:"preview"`；每项检查到 1 个 ELF 与 1 个 app `.bin`，构建约 118–178 s/项。只做编译，没有把这些型号当作硬件验收或写入实物芯片。
 - 真实刚构建的经典 ESP32 工程冒烟：`esp32_config get` 读取 1491 项、离线语法校验通过；`esp32_project_ops size (apply:true)` 调用官方 `idf.py size` 成功；`esp32_ota_package pack` 写出 161616 B 真实 app 包/manifest（magic `0xe9`、chip `0x0000`/esp32、6 segments，原构建与包 SHA-256 同为 `6b402668…`），以返回的 `manifestPath` 调 `verify` 八项一致性检查全 true 且 `matchesCurrentBuild:true`。这只是临时工程产物验证，不是 OTA 对目标板的实际升级。
-- 离线验证：`npm run build` 与 `tsc --noEmit` 通过；`npm test` **128 套件 / 1684 项通过 / 0 失败**（新增调试 14、配置分区 OTA 19、观测 24、调试台适配 7、ESP32 前端回归 4；target facts/catalog 9；原 provider/router/esp32 契约计数更新；本轮蓝牙端口隔离、提示来源归属、带缓冲波形首帧回归 3 项）。`npm run test:pack` 全过；`npm run test:size`（版本仍 **0.2.1**）：包体 **2683.6 KB / 解包 10037.2 KB / 390 文件**，护栏通过。**未发布 npm、未打 tag、版本未提升。**
+- 离线验证：`npm run build` 与 `tsc --noEmit` 通过；`npm test` **128 套件 / 1685 项通过 / 0 失败**（新增调试 14、配置分区 OTA 19、观测 24、调试台适配 7、ESP32 前端回归 4；target facts/catalog 9；原 provider/router/esp32 契约计数更新；本轮蓝牙端口隔离、提示来源归属、带缓冲波形首帧回归 3 项、调试台首帧 ref 回归 1 项）。`npm run test:pack` 全过；`npm run test:size`（版本仍 **0.2.1**）：包体 **2683.6 KB / 解包 10037.2 KB / 390 文件**，护栏通过。**未发布 npm、未打 tag、版本未提升。**
 - 真实桥接复验（浏览器桥 → 重启后的 DSH 4782，非静态桩）：ESP32 工程识别、状态页和目标/Flash/sdkconfig/产物展示正常；面板真实调用 IDF 构建 `esp32-smoke` 成功（target esp32、约 4.2 s、0 error/0 warning、ELF/BIN/MAP/分区表齐全）；面板真实烧录临时射频 QA 固件到 COM6 成功（460800 baud，多次 Hash of data verified，约 21.8 s）。无 OpenOCD 配置时点调试给出明确“需要提供 OpenOCD 配置”失败，不冒充实机 GDB。ESP32 画布变量降级为“变量不可用”。通道页真实 BLE 扫描发现 13–15 个附近设备；本机 TCP/UDP 回环源在真实通道页与画布 WiFi 节点都产生三通道数据（只证明软件链路，不冒充无线空口）。射频 QA 固件（BLE-only、WiFi-only、关闭全校准）均在同一位置——PHY 初始化失败加载校准数据后进入 full calibration——掉出 COM6 并循环重启，未能验证板载 WiFi/BLE 数据通道；随后已恢复原 `esp32-smoke` 固件，COM6 重新稳定枚举。真实桥接发现并修复：SPP 列表混入所有系统串口（含 AMT/普通 CH340）且无配对设备时仍可点打开、通道提示跨来源残留、带缓冲从运行画布切通道页时 `plotRect` 空 ref 崩溃；修复后刷新真实桥客户端验证 SPP 未扫描仅显示“还没扫描”、扫描 0 个后保持空列表并提示配对、无配对端口点击打开不再误开普通串口，切 WiFi 不再显示端口计数/BLE 扫描提示；带缓冲重载不再崩溃且帧继续刷新。
 
 ## 0.2.1 — 2026-12-20

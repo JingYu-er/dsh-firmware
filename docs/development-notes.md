@@ -1,5 +1,15 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：调试台切回后整页跟着滚（S489）
+
+现象：调试台滚轮下翻时整页被带着滚；只在「调试台 ↔ 对话」来回切换几次后出现，右栏同时卡在「正在定位当前会话…」。真实 DSH 桌面窗口复现；清掉工程 override 后 reload 不复现。
+
+根因：工程 override 非空时 `useConsoleProvider` 初始为 pending；`Channels` 的 pending 早退分支渲染 `.d32-app` 却没挂 `shellRef`。`useHostRect` / `useFitHeight` / `useChatSessionId` / `useComposerBridge` 的 `useEffect(..., [])` 只在挂载读一次 `shellRef.current`：pending 首帧读到 null 就直接返回；识别完成换成带 ref 的正式根时 React 复用同一个 div，effect 不会重跑。于是 `hostRect` 永远 null、不写 `position: fixed`，内容把页面撑到约 1.7 万 px；聊天栏也读不到会话 id，一直显示「正在定位当前会话…」。
+
+改法：pending 分支与正式分支共用同一个 `div.d32-app` 并都挂 `ref: shellRef`（`client/src/01-core.js` 约 11508 行）。`client-debug-units` 加回归：两个 `.d32-app` 根都必须带 `ref: shellRef`。
+
+验证：`npm run build` 通过；`node --test test/client-debug-units.test.mjs` 198 pass；`npm test` 128 套件 / 1685 pass / 0 fail。真实桌面（Electron，内宽 1536×834，本地有 override）切到调试台：`.d32-app` 为 position fixed，hostRect 1256×718，`document.documentElement.scrollHeight = innerHeight = 834`；连续三圈「对话 → 调试台」后仍 fixed，右栏正常显示会话内容。eGo 真桥在同一个 pending 首帧 reload 路径下也同样恢复。修前对应状态是 position relative、hostRect null、右栏定位卡住。
+
 ## 2026-12-20：ESP32 全型号工程链、调试、配置/部署与观测（未发布，版本保持 0.2.1）
 
 - 用户要求一次性补齐除图形化 `.ioc` 类配置以外的 ESP32 全流程，随后明确排除 Flash encryption、secure boot、eFuse 写入等安全不可逆操作。本轮不升版本、不发布 npm、不打 tag；新增全部在 main 待后续决定发布。只保留原生 ESP-IDF 工作流，不重写构建/烧录/分区二进制生成器，不手写第二份 target/esptool 表。

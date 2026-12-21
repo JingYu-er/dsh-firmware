@@ -592,6 +592,24 @@ test("工作台按宿主给的那块矩形铺满，尺寸按视口收口，不�
   assert.match(CLIENT, /const hostRect = useHostRect\(shellRef\);/u);
   assert.equal(CLIENT.includes('put("position", "fixed");'), true, "固定定位由效果写");
 });
+test("工程识别首帧也要挂 shellRef，否则切走再回来固定定位和会话定位一起丢（S489）", () => {
+  const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const roots = CLIENT.match(/className: "d32-app"/gu) ?? [];
+  const refs = CLIENT.match(/className: "d32-app",\s*ref: shellRef/gu) ?? [];
+  assert.equal(roots.length, 2, "调试台有两个 .d32-app 根：工程识别中、识别完成");
+  assert.equal(
+    refs.length,
+    roots.length,
+    "两个根都要挂同一个 shellRef：useHostRect / useFitHeight / useChatSessionId 的 effect 只在挂载时跑一次",
+  );
+  const pendingStart = CLIENT.indexOf('if (consoleProvider.id === "pending") {');
+  assert.ok(pendingStart >= 0, "要能找到工程识别中的 pending 分支");
+  assert.match(
+    CLIENT.slice(pendingStart, pendingStart + 400),
+    /className: "d32-app",\s*ref: shellRef/u,
+    "pending 这一帧的根节点也要挂 ref，识别完成后 React 复用节点，挂载时的 effect 才能量到宿主矩形",
+  );
+});
 test("框选代码后浮出「引用到对话」，点一下变成对话里的引用（S252）", () => {
   const CLIENT = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   // 选区一落下就取原文与坐标；选区清空就撤掉按钮。
