@@ -1,5 +1,13 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：去掉烧录串口下方的长说明（S500）
+
+用户截图点名「只预选有探测证据的 ESP32 串口；没有记录时自己选 COM 口，不猜。烧录前会自动停掉占用串口的监控。OpenOCD 配置只给『调试』用，留空会按工程 openocd.cfg 查找。」这一段，要求去掉。它来自 S495 的 `BuildCard` 最后一条 `esp32Flashed ? null : e("div", { style: { opacity: 0.55, lineHeight: 1.55 } }, "只预选…")`。
+
+改法：整段删除该 `div`，不保留套话；仅保留刷新串口的实际状态 `portsNote`、烧录结果 `note` 与错误 `errors`。行为（有探测证据才预选 COM、刷新按钮、烧录用显式 port、成功只显示「烧录完成」）不变。
+
+测试：`test/esp32-console-ui-units.test.mjs` 把旧断言改成反向断言：构建后的 client 不含「只预选有探测证据的 ESP32 串口」「OpenOCD 配置只给「调试」用」，并去掉已不存在的「烧录成功后收起串口说明」断言。`node --check client/src/01-core.js`、`npm run build`、`node --test test/esp32-console-ui-units.test.mjs` 5 pass / 0 fail。
+
 ## 2026-12-21：D32Select 裸用 useRef 导致点击「调试」整页 ReferenceError（S499）
 
 用户实机截图：点调试台的「调试」后整页变成 `调试台渲染出错：useRef is not defined`，`ReferenceError: useRef is not defined at D32Select`。S497 的深色下拉在打开「调试」页、`BuildCard` 第一次渲染 `D32Select` 时才炸，所以之前只验证串口下拉静态字符串没兜住。

@@ -4634,7 +4634,6 @@ function ensureDebugStyleTag() {
             e("span", { style: { opacity: 0.45 } }, "默认 460800"),
           ),
           esp32Flashed || portsNote === "" ? null : e("div", { style: { opacity: 0.7, lineHeight: 1.55 } }, portsNote),
-          esp32Flashed ? null : e("div", { style: { opacity: 0.55, lineHeight: 1.55 } }, "只预选有探测证据的 ESP32 串口；没有记录时自己选 COM 口，不猜。烧录前会自动停掉占用串口的监控。OpenOCD 配置只给「调试」用，留空会按工程 openocd.cfg 查找。"),
         ),
         note === "" ? null : e("div", { style: { padding: "3px 0 0", opacity: esp32Flashed ? 1 : 0.75, color: esp32Flashed ? "var(--d32-ok)" : undefined } }, note),
         errors.length === 0 ? null : e("div", { style: { padding: "2px 0 0", opacity: 0.85, fontFamily: "ui-monospace, monospace", whiteSpace: "pre-wrap" } }, errors.join("\n")),

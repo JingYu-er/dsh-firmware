@@ -21,6 +21,7 @@
 
 ### 修复
 
+- **去掉 ESP32 烧录串口下方的长说明**：删除「只预选有探测证据的 ESP32 串口；…OpenOCD 配置只给「调试」用，留空会按工程 openocd.cfg 查找。」整段（S500），只保留实际串口扫描状态、烧录结果与错误提示；预选/烧录行为不变，UI 回归断言同步改为“该段不存在”。
 - **D32Select 裸用 useRef 导致点击「调试」整页崩溃**：`client/src/01-core.js` 顶部只解构了 `useCallback`/`useEffect`/`useState`，S497 的 `D32Select` 却写了 `useRef(null)`，打开调试页首次渲染 `BuildCard` 就报 `ReferenceError: useRef is not defined`。现改为 `React.useRef(null)`（与 ProbeCard 等现有组件一致）。`esp32-console-ui-units` 新增真实 React `renderToStaticMarkup` 渲染 D32Select 的回归用例（修复前必现该 ReferenceError），受影响的 UI 套件 5/5 通过（S499）。
 - **蓝牙 SPP 设备清单串口污染**：通道页和画布蓝牙节点原先直接把系统全部串口当作已配对 SPP 设备，甚至真实扫描返回 0 个蓝牙串口后仍可列出并尝试打开 Intel AMT、普通 CH340 等端口。现在 SPP 使用独立 `btPorts` 清单，未扫描、扫描失败或无配对设备时不会回退到普通串口；只有扫描到的真实蓝牙虚拟端口才可打开。
 - **通道提示跨来源残留**：串口端口计数、BLE 扫描数量等提示原先是同一字符串状态，切到 WiFi 后仍会显示“BLE 设备 N 个”。提示现在带来源归属，只显示当前数据源所属的测量结果。

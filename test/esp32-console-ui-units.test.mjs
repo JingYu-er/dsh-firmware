@@ -32,13 +32,13 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.ok(client.includes('callApi("GET", "serial/ports")'), "烧录串口从本机串口列表选择");
   assert.ok(client.includes('result.value?.serialPorts?.esp32Ports'), "只按已探测的 ESP32 板级事实预选端口");
   assert.ok(client.includes("已按上次探测到的 ESP32 板卡预选"), "有唯一探测证据时预选并提示");
-  assert.ok(client.includes("只预选有探测证据的 ESP32 串口"), "没有探测记录时让用户自己选 COM 口");
+  assert.equal(client.includes("只预选有探测证据的 ESP32 串口"), false, "串口下方的长说明文字已整段去掉");
+  assert.equal(client.includes("OpenOCD 配置只给「调试」用"), false, "烧录串口/OpenOCD 的提示段不再占版面");
   assert.ok(client.includes('scanningPorts ? "扫描中…" : "刷新串口"'), "可重新扫描串口");
   assert.ok(client.includes('"烧录串口（ESP32 串口烧录，走 ROM bootloader）"'), "烧录串口选择与 OpenOCD 调试配置明确分开");
   assert.ok(client.includes('const esp32FlashDone = path === "flash" && isEsp32 && report.ok === true;'), "只对成功的 ESP32 串口烧录收口提示");
   assert.ok(client.includes('setNote(esp32FlashDone ? "烧录完成" : report.message);'), "烧录成功只显示「烧录完成」，失败仍显示完整报告");
   assert.ok(client.includes("esp32Flashed || portsNote === \"\" ? null : e("), "烧录成功后收起预选说明");
-  assert.ok(client.includes('esp32Flashed ? null : e("div"'), "烧录成功后收起串口说明，只留「烧录完成」");
   assert.ok(client.includes('color: esp32Flashed ? "var(--d32-ok)" : undefined'), "烧录完成用成功色显示");
   const card = client.slice(client.indexOf("function BuildCard("), client.indexOf("/** .ioc 与生成代码是否同步"));
   assert.ok(card.includes("e(D32Select, {"), "烧录串口用自绘深色下拉，不再用原生 select");
