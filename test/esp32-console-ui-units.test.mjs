@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
 
@@ -43,6 +45,35 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.equal(card.includes('e("select", {'), false, "BuildCard 里不能留 Windows 原生白底下拉");
   assert.ok(client.includes("function D32Select(props)"), "D32Select 复用探针选择的 d32-probe-select 样式");
   assert.ok(client.includes('icon("chevron-down", { className: "codicon d32-probe-select-caret" })'), "触发按钮用和探针下拉一致的箭头");
+  const selectSource = client.slice(client.indexOf("function D32Select(props)"), client.indexOf("function BuildCard(props)"));
+  assert.equal(selectSource.includes(" useRef("), false, "01-core.js 只解构了 useCallback/useEffect/useState，D32Select 必须用 React.useRef，不能用裸 useRef（S499 实机报 ReferenceError）");
+  assert.ok(selectSource.includes("React.useRef(null)"), "D32Select 的 rootRef/triggerRef 用 React.useRef");
+});
+
+test("ESP32 调试台前端：D32Select 用真实 React 渲染不报 ReferenceError，闭合态显示选中端口与箭头", () => {
+  const start = client.indexOf("function D32Select(props)");
+  const end = client.indexOf("function BuildCard(props)", start);
+  assert.ok(start >= 0 && end > start, "client.js 里要找得到完整的 D32Select");
+  const source = client.slice(start, end);
+  // 复刻 01-core.js 顶部的绑定：useState/useEffect 有解构，useRef 只能走 React.useRef。
+  const D32Select = new Function("React", "useState", "useEffect", "e", "icon", source + "\nreturn D32Select;")(React, React.useState, React.useEffect, React.createElement, (name, props) => React.createElement("span", props, name));
+  const html = renderToStaticMarkup(
+    React.createElement(D32Select, {
+      value: "COM6",
+      options: [
+        { value: "", label: "选择烧录串口…" },
+        { value: "COM6", label: "COM6 · USB-SERIAL CH340 · 1A86:7523" },
+      ],
+      ariaLabel: "烧录串口选择",
+      muted: false,
+      disabled: false,
+      onChange: () => {},
+    }),
+  );
+  assert.ok(html.includes('aria-label="烧录串口选择"'), "触发按钮带无障碍标签");
+  assert.ok(html.includes("COM6 · USB-SERIAL CH340 · 1A86:7523"), "闭合态显示当前选中项");
+  assert.ok(html.includes("d32-probe-select-caret"), "闭合态显示箭头");
+  assert.equal(html.includes("d32-probe-select-menu"), false, "未展开时不渲染菜单");
 });
 
 test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不保留 ARM 专用过滤", () => {

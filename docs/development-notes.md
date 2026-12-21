@@ -1,5 +1,15 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：D32Select 裸用 useRef 导致点击「调试」整页 ReferenceError（S499）
+
+用户实机截图：点调试台的「调试」后整页变成 `调试台渲染出错：useRef is not defined`，`ReferenceError: useRef is not defined at D32Select`。S497 的深色下拉在打开「调试」页、`BuildCard` 第一次渲染 `D32Select` 时才炸，所以之前只验证串口下拉静态字符串没兜住。
+
+根因：`client/src/01-core.js` 第 2 行只解构了 `const { useCallback, useEffect, useState } = React;`，没有 `useRef`；同一文件里其它组件（ProbeCard 等）都用 `React.useRef(...)`。S497 新写的 `D32Select` 却写成 `const rootRef = useRef(null); const triggerRef = useRef(null);` 两行裸调用，渲染即 `ReferenceError`。
+
+修复：两行改为 `React.useRef(null)`；`npm run build` 更新 `client/client.js` 与 `lib/client.js`。回归测试 `test/esp32-console-ui-units.test.mjs` 新增用真实 React + `react-dom/server` 的 `renderToStaticMarkup` 渲染用例：从构建后的 `client/client.js` 取出 `D32Select` 源码，用 `new Function("React","useState","useEffect","e","icon", ...)` 只提供 01-core.js 真正拥有的绑定，复刻了该 ReferenceError 的触发条件；断言闭合态带 `aria-label="烧录串口选择"`、选中项「COM6 · USB-SERIAL CH340 · 1A86:7523」、`d32-probe-select-caret` 且无菜单。另加静态断言 D32Select 源码不含裸 ` useRef(`、必须有 `React.useRef(null)`。修复前该动态用例会抛 `useRef is not defined`，修复后通过。
+
+验证：`node --check client/src/01-core.js`、`npm run build`；`node --test test/esp32-console-ui-units.test.mjs` 5 pass / 0 fail（原 4 条 + 新 1 条）。全量 `npm test` 本轮出现无关的既有 `wave-buckets-units` S357 时序 flake（单独 `/test/wave-buckets-units.test.mjs` 复跑 2 pass / 0 fail，`serial-units` 单跑也复绿）；与本次前端改动直接相关的套件全绿。
+
 ## 2026-12-21：新增 ESP32 工程代码写作 SKILL「esp32-workflow」（S498）
 
 用户（m02133）：“esp32的工程代码也应该像stm32的一样，有一个skill规范代码写作”。此前只有运行时的 `stm32-workflow`，ESP32 工程写码没有独立规范。

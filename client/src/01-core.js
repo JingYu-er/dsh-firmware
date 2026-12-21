@@ -4378,8 +4378,8 @@ function ensureDebugStyleTag() {
       const [menuOpen, setMenuOpen] = useState(false);
       const [activeIndex, setActiveIndex] = useState(0);
       const [menuRect, setMenuRect] = useState(null);
-      const rootRef = useRef(null);
-      const triggerRef = useRef(null);
+      const rootRef = React.useRef(null);
+      const triggerRef = React.useRef(null);
       const selected = options.find((option) => option.value === props.value) ?? options[0] ?? { value: "", label: "" };
       const blocked = props.disabled === true || options.length === 0;
       const openMenu = () => {
