@@ -2,6 +2,14 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布；以下记录保留当时写作口径。
 
+## 2026-12-21：ESP32 apptrace 的 traceFile 含空格路径修复
+
+- 报告：v0.2.2 后运行 `npm test`，`esp32-observability-units` 20 pass / 3 fail，三个失败都是 apptrace 用例，断言见 `expected: true` / `actual: false`。
+- 复现与根因：把 `TEMP` / `TMP` 指向含空格的目录后精确复现三个失败。`runOpenOcdAppTrace` 和 `esp32_trace` 工具入口此前用 ASCII 白名单校验 `traceFile`；`os.tmpdir()` 在用户目录含空格或中文时产生的 `...\dsh-esp32-observability-*\apptrace-*\trace.log` 会被提前拒绝，根本没连接假 OpenOCD。不是并发、计时或端口问题。
+- 修复：`src/engine/esp32/observability.ts` 新增 `espAppTracePathProblem`（只拒绝空路径、花括号、控制字符）与 `espAppTracePathWord`（普通路径保持原来的 `file://...`，含空格等字符时用 Tcl 花括号包成单个 `file://` 参数；OpenOCD telnet 命令行由 Jim Tcl 解析）。`src/tools/esp32-observability.ts` 复用同一校验并更新 `traceFile` 参数说明；`docs/esp32.md` 同步。
+- 验证：`test/esp32-observability-units.test.mjs` 第一例改用 `apptrace with space-*` 目录并断言命令中的 `{file://...}`，非法路径用例改用换行字符。正常 `TEMP` 与含空格 `TEMP` 均 24 pass / 0 fail；全量 `npm run build`、`npm run typecheck` 通过，`npm test` 130 套件 / 1708 项通过 / 0 失败，`test:size` 2715.0 KB / 10135.2 KB / 394 文件、`test:pack` 通过。
+- 重复验证还发现 `test/fixtures/serial-fake-bridge.mjs` 偶发 `bridge-crashed`（约每十次一次）：假桥的 `status.json` 用固定 `.tmp` 名写入，引擎轮询读它时 Windows 上 `renameSync` 可能短暂 EPERM/EBUSY。现在临时名带 pid+序号，并对 EPERM/EBUSY/EACCES 重试 40×5 ms。之后观测套件正常 `TEMP` 连跑 5 次、含空格 `TEMP` 连跑 3 次，均 24 pass / 0 fail。
+
 ## 2026-12-21：ESP32 画布变量 Monitor 接入（S507）
 
 用户要求把 STM32 Monitor 通用化并让 ESP32 也能用，约定一次做完。实现不是把 STM32 的 Tcl 直接复用，而是保留通用服务/符号/采样层，增加 ESP32 的 GDB/MI 快照后端。

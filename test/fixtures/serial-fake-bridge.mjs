@@ -36,6 +36,25 @@ let txBytes = 0;
 let state = "opening";
 let reason = "";
 let lastError = null;
+let statusWriteSeq = 0;
+
+function pauseSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// 引擎会在桥启动时轮询 status.json；Windows 上读句柄尚未关闭时 rename 可能短暂 EPERM/EBUSY。
+// 单测夹具用独立临时名并重试，避免把读并发误报成 bridge-crashed。
+function replaceStatusFile(tmp, target) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      renameSync(tmp, target);
+      return;
+    } catch (error) {
+      if (attempt === 39 || !["EPERM", "EBUSY", "EACCES"].includes(error?.code)) throw error;
+      pauseSync(5);
+    }
+  }
+}
 
 function writeStatus() {
   const payload = {
@@ -51,9 +70,9 @@ function writeStatus() {
   if (reason !== "") payload.reason = reason;
   if (lastError !== null) payload.error = lastError;
   if (state === "open") payload.openedAt = startedAt;
-  const tmp = statusPath + ".tmp";
+  const tmp = statusPath + "." + String(process.pid) + "." + String(++statusWriteSeq) + ".tmp";
   writeFileSync(tmp, JSON.stringify(payload));
-  renameSync(tmp, statusPath);
+  replaceStatusFile(tmp, statusPath);
 }
 
 function writeRx(text) {

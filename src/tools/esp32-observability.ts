@@ -18,6 +18,7 @@ import {
   decodeEspCrash,
   detectElfArchitecture,
   emptyEspTraceStats,
+  espAppTracePathProblem,
   espObsRunnerFromSubprocess,
   findEspAddr2line,
   findEspGdb,
@@ -641,8 +642,9 @@ async function traceAppTrace(args: TraceArgs, projectDir: string, exec: ToolExec
   const action = "apptrace";
   const traceFileArg = typeof args.traceFile === "string" ? args.traceFile.trim() : "";
   const traceFile = traceFileArg !== "" ? (isAbsolute(traceFileArg) ? traceFileArg : resolve(projectDir, traceFileArg)) : join(projectDir, ".dsh-esp32-apptrace", "apptrace.log");
-  if (traceFile === "" || !/^[A-Za-z0-9_./:\\-]+$/u.test(traceFile)) {
-    return result("traceFile 路径非法：只允许字母、数字、下划线、点、斜杠、反斜杠、冒号、连字符（OpenOCD file:// 参数不能含空白或引号）。", { ok: false, error: "非法 traceFile", action });
+  const filePathProblem = espAppTracePathProblem(traceFile);
+  if (filePathProblem !== null) {
+    return result(filePathProblem, { ok: false, error: "非法 traceFile", action });
   }
   const host = args.oocdHost === undefined ? "127.0.0.1" : typeof args.oocdHost === "string" ? args.oocdHost.trim() : "";
   if (host === "" || !/^[A-Za-z0-9_.\-]+$/u.test(host)) return result("oocdHost 非法：" + JSON.stringify(args.oocdHost), { ok: false, error: "非法 oocdHost", action });
@@ -690,7 +692,7 @@ function esp32TraceTool(ctx: DshContext): ToolDefinition {
         levels: { type: "array", items: { type: "string", enum: ["panic", "stack", "error", "warn", "info", "debug", "boot", "other"] }, description: "只返回这些分类的行（省略=全部）；游标与累计统计仍按全部新增行推进。" },
         pattern: { type: "string", description: "返回行的正则过滤（不区分大小写）；非法正则在打开/读取串口前拒绝。" },
         maxLines: { type: "integer", description: "单次返回的记录条数上限 1–2000，默认 500（取最近的）。" },
-        traceFile: { type: "string", description: "apptrace 输出文件路径（不含空白/引号）；默认 <projectDir>/.dsh-esp32-apptrace/apptrace.log。同名旧文件会先清除。" },
+        traceFile: { type: "string", description: "apptrace 输出文件路径；可含空格（命令会自动用 Tcl 花括号引用），不能含花括号或控制字符；默认 <projectDir>/.dsh-esp32-apptrace/apptrace.log。同名旧文件会先清除。" },
         oocdHost: { type: "string", description: "OpenOCD telnet 主机，默认 127.0.0.1。" },
         oocdPort: { type: "integer", description: "OpenOCD telnet 端口，默认 4444。" },
         waitMs: { type: "number", description: "apptrace 最长等待采集毫秒数 1000–60000，默认 8000。" },

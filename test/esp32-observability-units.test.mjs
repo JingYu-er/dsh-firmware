@@ -884,7 +884,7 @@ function startFakeOpenOcd(handler) {
 }
 
 test("runOpenOcdAppTrace：真实 TCP 交互、文件字节为成功证据、命令格式正确", async () => {
-  const dir = mkdtempSync(join(root, "apptrace-"));
+  const dir = mkdtempSync(join(root, "apptrace with space-"));
   const traceFile = join(dir, "trace.log");
   const seen = [];
   const { server, port } = await startFakeOpenOcd((line, socket) => {
@@ -902,9 +902,9 @@ test("runOpenOcdAppTrace：真实 TCP 交互、文件字节为成功证据、命
     assert.equal(outcome.startAccepted, true);
     assert.equal(outcome.bytes, 128);
     assert.equal(outcome.stopIssued, true);
-    assert.ok(outcome.command.startsWith("esp apptrace start file://"));
+    assert.ok(outcome.command.startsWith("esp apptrace start {file://"), outcome.command);
     assert.ok(outcome.command.includes(traceFile.replaceAll("\\", "/")));
-    assert.ok(outcome.command.includes(" 10 64 5 0 0"), outcome.command);
+    assert.ok(outcome.command.includes("} 10 64 5 0 0"), outcome.command);
     assert.ok(seen.some((line) => line === outcome.command));
     assert.ok(outcome.transcript.includes("Trace started"));
   } finally {
@@ -965,7 +965,7 @@ test("runOpenOcdAppTrace：命令被拒/连不上/0 字节都不伪造成功", a
 test("工具 esp32_trace apptrace：未启动 OpenOCD 时报缺环境依赖；非法 traceFile 提前拒绝", async () => {
   const dir = mkdtempSync(join(root, "apptrace-tool-"));
   const tool = esp32ObservabilityToolDefinitions(makeCtx(dir)).find((item) => item.name === "esp32_trace");
-  const badFile = await tool.execute({ action: "apptrace", traceFile: "bad name.log" }, exec);
+  const badFile = await tool.execute({ action: "apptrace", traceFile: "bad\nname.log" }, exec);
   assert.equal(badFile.report.ok, false);
   assert.ok(badFile.report.error.includes("traceFile"));
 
@@ -973,7 +973,7 @@ test("工具 esp32_trace apptrace：未启动 OpenOCD 时报缺环境依赖；�
   await new Promise((resolveListen) => probe.listen(0, "127.0.0.1", resolveListen));
   const deadPort = probe.address().port;
   await new Promise((resolveClose) => probe.close(resolveClose));
-  const response = await tool.execute({ action: "apptrace", oocdPort: deadPort, traceFile: join(dir, "trace.log"), waitMs: 1000 }, exec);
+  const response = await tool.execute({ action: "apptrace", oocdPort: deadPort, traceFile: join(dir, "trace file.log"), waitMs: 1000 }, exec);
   assert.equal(response.report.ok, false);
   assert.equal(response.report.mode, "apptrace-openocd-telnet");
   assert.equal(response.report.connected, false);

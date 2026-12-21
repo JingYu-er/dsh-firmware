@@ -126,7 +126,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 ## 观测与崩溃分析
 
 - `esp32_crash_decode` 接受日志文本或文件，解析 Xtensa/RISC-V panic（PC/MEPC/MTVAL/MCAUSE/寄存器/Backtrace）、abort/assert、任务看门狗、栈溢出/金丝雀、`ELF file SHA256:` 等；ANSI/空行/普通日志不误判成崩溃。给定真实 ELF（或工程唯一 ELF）时，用官方 addr2line（首选）或 gdb 只读解析地址到函数/源码行并保留内联层；无 ELF/多 ELF/缺工具均明确 `unresolved` 原因，不对 32 位地址做 Thumb 清位。已用 IDF 自带真实 `test.elf` 验证符号化。
-- `esp32_trace`：串口模式复用共享串口桥，显式端口，支持 `start/poll/stop/status`、透明游标、重复日志计数、级别/正则过滤、窗口轮转 resync，不抢占其他会话。`persist:false` 随 turn 结束自动关闭。`apptrace` 模式经 OpenOCD telnet 发送官方 `esp apptrace start/status/stop` 采原始二进制流，并核对 sdkconfig 的 APPTRACE 条件；只保存原始流、不声称解码协议；连不上/命令被拒/目标文件 0 字节均失败。
+- `esp32_trace`：串口模式复用共享串口桥，显式端口，支持 `start/poll/stop/status`、透明游标、重复日志计数、级别/正则过滤、窗口轮转 resync，不抢占其他会话。`persist:false` 随 turn 结束自动关闭。`apptrace` 模式经 OpenOCD telnet 发送官方 `esp apptrace start/status/stop` 采原始二进制流，并核对 sdkconfig 的 APPTRACE 条件；只保存原始流、不声称解码协议；连不上/命令被拒/目标文件 0 字节均失败。`traceFile` 支持含空格等普通路径字符：`file://` 参数会自动用 Tcl 花括号引用为单个词；含花括号或控制字符的路径会提前拒绝。
 - `esp32_debug_watch` 必须显式 `port` 或 `gdbRemote:"host:port"`，每次独立短生命周期 GDB/MI 连接，可附 ELF 自动或显式，求值 `expressions[]` 与 `registers[]`，支持 `samples/intervals`，默认采样后 `monitor resume` 并 detach；连接/halt/resume 失败如实报告。它使用 Node 子进程而非调试会话租约，不启动 OpenOCD。
 - 已验证的只有离线协议/解析测试、假桥/假 GDB/假 TCP OpenOCD，以及真实工具链二进制查找；真实 ESP32 串口 trace、启用 apptrace 的固件与真实探针上的 watch 采样未实机验收。
 
