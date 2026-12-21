@@ -1,12 +1,14 @@
 # 开发笔记（原 README）
 
-## 2026-12-21：ESP32 首次 GDB 握手 vMustReplyEmpty 串包（S501）
+## 2026-12-21：ESP32 首次 GDB 握手 vMustReplyEmpty 串包（S501→S502）
 
 用户把 J-Link 四根 JTAG 线接到经典 ESP32 后重试。J-Link Commander 先验证了接线：S/N 602717758，JTAG 自动检测 `TotalIRLen = 10`，两个 TAP 都是 `Id: 0x120034E5, IRLen: 05`，与 OpenOCD `target/esp32.cfg` 的 `_CPUTAPID 0x120034e5` 相符，VTref≈3.28 V。OpenOCD 起初报 `Failed to open device: LIBUSB_ERROR_NOT_FOUND` / `No J-Link device found`：Windows 的 J-Link MI_02 接口仍绑定 SEGGER 驱动，libusb 读不到。经用户同意把该接口临时绑定 WinUSB（SEGGER 原驱动为 `oem144.inf`，新包 `oem84.inf`，使用临时签名证书 CN=DSH-JLink-WinUSB-Temporary，只放 LocalMachine Root/TrustedPublisher）后，`interface/jlink.cfg` + `transport select jtag` + `adapter speed 1000` + `target/esp32.cfg` 通过 OpenOCD v0.12.0-esp32-20260831 识别 J-Link V9，两个 `esp32.tap` 均 found，esp32.cpu0/cpu1 都 `Examination succeed`。
 
-随后插件 `MiSession.start` 首次报 `Remote replied unexpectedly to 'vMustReplyEmpty': vCont;c;C;s;S`。根因是 GDB 默认远程超时只有 2 s，而 OpenOCD 在第一次连接时要初始化 flash mapping（日志里 `Initializing flasher algorithm for flash_map_get`、读 Memory Map），超过 2 s 后 GDB 重发导致应答串包；手动给 GDB 加 `set remotetimeout 20` 即能连接。`src/engine/gdb-mi.ts` 的 `MiSession.start` 在 `-target-select extended-remote` 之前增加 `await session.send("-gdb-set remotetimeout 10", options.timeoutMs ?? 20_000)`；`test/gdb-mi-units.test.mjs` 断言它在连 target 之前发出。
+随后 `esp32_debug_session` 首次报 `Remote replied unexpectedly to 'vMustReplyEmpty': vCont;c;C;s;S`。根因是 GDB 默认远程超时只有 2 s，而 OpenOCD 在第一次连接时要初始化 flash mapping（日志里 `Initializing flasher algorithm for flash_map_get`、读 Memory Map），超过 2 s 后 GDB 重发导致应答串包；手动给 GDB 加 `set remotetimeout 20` 即能连接。S501 第一次误改了共享 `src/engine/gdb-mi.ts` 的 `MiSession.start`，在 `-target-select extended-remote` 之前加了 `-gdb-set remotetimeout 10`（这个共享层保护与 `test/gdb-mi-units.test.mjs` 顺序断言保留），但 ESP32 工具不使用共享 MiSession。重启 DSH 后 `esp32_debug_session` 仍报旧串包；核对 `src/tools/esp32-debug.ts` → `src/engine/esp32/debug.ts` 才发现 ESP32 有自己的 `EspMiClient`（`Esp32DebugEngine` 使用）。
 
-验证：`npm run build`；`node --test test/gdb-mi-units.test.mjs` 15 pass / 0 fail；全量 `npm test` **1696 pass / 0 fail**。真实 OpenOCD + `lib/engine/gdb-mi.js`（`_scratch/mi-real-test.mjs`，非假 GDB）：`MiSession.start` alive，`monitor halt` 后 `$pc` = `0x40083ee1 <esp_ptr_executable+5>`，调用栈读到 `esp_ptr_executable:35 | ??:undefined | prvIdleTask:4350 | vPortTaskWrapper:143`，`monitor resume` 返回 `^done`，`stop()` 后 alive=false，OpenOCD 日志识别 FreeRTOS 10.5.1 并正常 `dropped 'gdb' connection`。这是底层调试通路的实机证据；运行中的 DSH 宿主需重启才会载入修改后的 `lib/engine/gdb-mi.js`，调试台每个按钮未逐一点检。
+S502 的真正修复在 `EspMiClient.connect()`：`-gdb-set mi-async on` 之后、`-target-select extended-remote` 之前加入 `check(await this.send("-gdb-set remotetimeout 10", options.timeoutMs), "gdb 握手")`；`test/esp32-debug-units.test.mjs` 增加“remotetimeout 必须先于 target-select”的顺序断言。`npm run build` 后，`node --test test/esp32-debug-units.test.mjs` **14 pass / 0 fail**（含新断言）；全量 `npm test` **1696 pass / 0 fail**。
+
+真实硬件验证（`_scratch/esp32-engine-real-test.mjs`，直接实例化构建产物 `lib/engine/esp32/debug.js` 的 `Esp32DebugEngine`，不是假 GDB）：`ENGINE_START ok=true active=true gdbPort=3333 openocdPid=21984 gdbPid=31524 state=stopped`；`$pc` 输出 `0x40083ee1 <esp_ptr_executable+5>`；`info threads` 列出 IDLE1/IDLE0（Running @CPU1/CPU0）、main、ipc1、ipc0，`bt` 读到 `esp_ptr_executable:35 → ?? → prvIdleTask:4350 → vPortTaskWrapper:143`；`monitor resume` 返回 ok、状态 running；`engine.stop()` 返回 ok 并释放 OpenOCD/GDB 进程，退出后无残留。底层引擎已实机通；当前重启前的宿主仍加载 S501（旧引擎），必须再次重启才能让 `esp32_debug_session` 和调试台加载 S502；通过浏览器桥的调试台按钮验收尚未完成。
 
 ## 2026-12-21：去掉烧录串口下方的长说明（S500）
 

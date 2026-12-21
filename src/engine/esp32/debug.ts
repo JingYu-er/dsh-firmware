@@ -1120,6 +1120,9 @@ class EspMiClient {
     check(await this.send("-gdb-set confirm off", options.timeoutMs), "gdb 握手");
     check(await this.send("-gdb-set pagination off", options.timeoutMs), "gdb 握手");
     check(await this.send("-gdb-set mi-async on", options.timeoutMs), "gdb 握手");
+    /* ESP32 首次连接时 OpenOCD 要初始化 flash mapping；默认 2 s 远程超时会让 GDB
+       重发 vMustReplyEmpty，与迟到的 vCont 应答串包。放宽后再连 target。 */
+    check(await this.send("-gdb-set remotetimeout 10", options.timeoutMs), "gdb 握手");
     check(await this.console("set mem inaccessible-by-default off", options.timeoutMs), "配置内存访问");
     if (options.elfPath !== null && options.elfPath !== "") {
       check(await this.send("-file-exec-and-symbols " + JSON.stringify(toGdbPath(options.elfPath)), options.timeoutMs), "加载 ELF 符号");

@@ -423,6 +423,9 @@ test("启动会话、端口顺延、GDB MI 命令、停点与清理（假 OpenOC
   assert.ok(openocdSpawn.spec.argv.includes("gdb_port 3334"));
   assert.ok(openocdSpawn.spec.argv.includes("tcl_port disabled"));
   assert.ok(state.gdb.written.some((line) => line.includes("-target-select extended-remote 127.0.0.1:3334")));
+  const remoteTimeoutAt = state.gdb.written.findIndex((line) => line.includes("-gdb-set remotetimeout 10"));
+  const targetAt = state.gdb.written.findIndex((line) => line.includes("-target-select extended-remote 127.0.0.1:3334"));
+  assert.ok(remoteTimeoutAt >= 0 && remoteTimeoutAt < targetAt, "ESP32 的 GDB 远程超时要先放宽到 10 s，再连 OpenOCD，否则首次握手会串包");
 
   const value = await engine.eval({ expression: "$pc" });
   assert.equal(value.ok, true, value.errors.join(" | "));

@@ -110,7 +110,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - 会话绑定进程租约（空闲默认 90 s、硬上限 10 min）；`esp32_debug_eval` 在会话里执行受控 GDB 命令/表达式，超时、取消、过期、`turn/end`、卸载都会终止子进程并清状态。`attach:true` 可连接已有远程 GDB server。
 - `esp32_debug_eval` 白名单含运行控制、断点/观察点、`bt`、寄存器/局部变量/栈/内存读取、`print`/表达式，以及受控的寄存器与类型化内存写入；拒绝 shell/python/load/source、直接 `monitor flash/efuse`、换行注入和超长命令。`esp32_debug_stop` 幂等收尾。
 - 共享入口 `firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 已按工程自动分派 STM32/ESP32；`esp32_debug_run` 尚未实现，不声明 `firmware_debug_run` 支持 ESP32。`esp32_debug_watch` 是独立只读观察工具，**不是** STM32 硬件 watch 的共享等价物。
-- 离线测试用真正可执行路径解析和受控假进程覆盖全链路；真实 OpenOCD 无对应探针时的失败诊断可复现。**没有用本机 COM6（CH340 串口）冒充 JTAG 探针**。S501 实机验收（经典 ESP32-D0WDQ6 rev v1.1 + 外部 J-Link V9 四线 JTAG，VTref≈3.28 V，WinUSB，OpenOCD v0.12.0-esp32-20260831，Xtensa GDB 17.1）：`interface/jlink.cfg` + `transport select jtag` + `adapter speed 1000` + `target/esp32.cfg`；两个 TAP 都是 `0x120034e5`，esp32.cpu0/cpu1 `Examination succeed`；GDB 加 `remotetimeout 10` 后 MiSession 连接、`monitor halt` 读 `$pc=0x40083ee1 <esp_ptr_executable+5>` 和调用栈（`prvIdleTask`/`vPortTaskWrapper`）、`monitor resume`/detach 均成功。Windows 上 OpenOCD 的 J-Link 驱动需要 WinUSB 绑定（SEGGER 旧驱动下报 `No J-Link device found`）；本机曾临时切换驱动，SEGGER 原驱动为 `oem144.inf`。仍未实机逐项验收 continue、断点、变量/内存写入、断线恢复及调试台所有按钮。
+- 离线测试用真正可执行路径解析和受控假进程覆盖全链路；真实 OpenOCD 无对应探针时的失败诊断可复现。**没有用本机 COM6（CH340 串口）冒充 JTAG 探针**。S502 实机验收（经典 ESP32-D0WDQ6 rev v1.1 + 外部 J-Link V9 四线 JTAG，VTref≈3.28 V，WinUSB，OpenOCD v0.12.0-esp32-20260831，Xtensa GDB 17.1）：`interface/jlink.cfg` + `transport select jtag` + `adapter speed 1000` + `target/esp32.cfg`；两个 TAP 都是 `0x120034e5`，esp32.cpu0/cpu1 `Examination succeed`；构建产物 `Esp32DebugEngine` 的真实会话启动成功：`EspMiClient` 在连 target 前发 `-gdb-set remotetimeout 10`，`$pc=0x40083ee1 <esp_ptr_executable+5>`，`info threads` 列出 IDLE1/IDLE0/main/ipc1/ipc0，`bt` 读到 `prvIdleTask`/`vPortTaskWrapper`，`monitor resume` 后状态 running，`stop()` 正常释放 OpenOCD/GDB 且无残留进程。Windows 上 OpenOCD 的 J-Link 驱动需要 WinUSB 绑定（SEGGER 旧驱动下报 `No J-Link device found`）；本机曾临时切换驱动，SEGGER 原驱动为 `oem144.inf`。仍未实机逐项验收 continue、断点、变量/内存写入、断线恢复及调试台所有按钮。
 
 ### 调试台面板（未发布开发改动）
 
@@ -118,7 +118,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - ESP32 调试页沿用同一面板：构建、调试、烧录；调试使用 `debug/session` / `debug/eval` / `debug/touch` / `debug/stop` 的 ESP32 适配层，提供 OpenOCD + GDB、变量/局部量、调用栈、断点条件/命中次数、通用寄存器（含 Xtensa `a0`/`sp`/`pc`）、值监视和硬件观察点。无断点启动并对准入口时使用 `monitor reset halt` → `tbreak app_main` → `continue`。
 - ESP32 烧录必须在侧栏显式填写串口，留空时烧录按钮禁用、后端也拒绝；波特率默认 460800。OpenOCD 板级配置（例如 `board/esp32s3-builtin.cfg`）按工程保存在本机，只传给 ESP32 调试会话；留空时仍由引擎读取工程 `openocd.cfg` 或报告缺失，不自动猜板型。
 - ESP32 画布的变量监视尚未接入：顶部显示“变量不可用”，变量专用动作直接拒绝且不会启动 STM32 Monitor。串口/蓝牙/WiFi/RTT 通道与本地注入、运算、曲线仍可使用；同时含变量读取和通道的混合流程会明确提示跳过变量读取，仅启动通道数据源。
-- 验证边界：调试台适配后端测试与前端静态回归，并用静态浏览器桩注入 ESP32 provider/假 OpenOCD-GDB 响应，检查无 STM32 监视/外设树请求、构建调试面板、通用寄存器、值监视以及混合流程只启动串口通道。S501 起调试底层 MiSession 已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证（halt、读 PC/调用栈、resume），详见上节；但还没有在真实探针下逐按钮点检整个浏览器面板。面板的构建与串口烧录另有真实桥接复验，详见 `CHANGELOG.md`。
+- 验证边界：调试台适配后端测试与前端静态回归，并用静态浏览器桩注入 ESP32 provider/假 OpenOCD-GDB 响应，检查无 STM32 监视/外设树请求、构建调试面板、通用寄存器、值监视以及混合流程只启动串口通道。S502 起调试底层 ESP32 调试引擎（EspMiClient）已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证（启动、halt、读 PC/线程/调用栈、resume、释放进程），详见上节；但还没有在真实探针下逐按钮点检整个浏览器面板。面板的构建与串口烧录另有真实桥接复验，详见 `CHANGELOG.md`。
 
 ## 观测与崩溃分析（未发布开发改动）
 
@@ -195,7 +195,7 @@ I (...) main_task: Returned from app_main()
 
 - 仅 Windows 10/11。
 - 实证板卡为经典 ESP32（ESP32-D0WDQ6 rev1.1，4 MB Flash）；其它 11 个可发现 target 的官方事实、工具链与编译验证不等同于板级外设、Wi-Fi/蓝牙、Flash/PSRAM 或真实硬件调试验收。
-- 当前在经典 ESP32 上真机验证了串口 ROM bootloader 烧录（CH340 COM6，460800）与外部 J-Link V9 四线 JTAG + WinUSB 的 OpenOCD/GDB 调试（S501）；不验证其它板卡的 USB-JTAG/外部调试器，也未做所有 target 的实物烧录。
+- 当前在经典 ESP32 上真机验证了串口 ROM bootloader 烧录（CH340 COM6，460800）与外部 J-Link V9 四线 JTAG + WinUSB 的 OpenOCD/GDB 调试（S502）；不验证其它板卡的 USB-JTAG/外部调试器，也未做所有 target 的实物烧录。
 - `esp32_env_install` 安装一个 target 会下载官方该 target 所需工具集合，体积约 GB 级；网络慢时优先官方镜像。
 - 不提供图形化引脚/外设/时钟配置；`esp32_config` 是显式 Kconfig 文本事务。不做 Flash encryption/secure boot/eFuse，不生成或签署 OTA 密钥。
-- S501 已用经典 ESP32-D0WDQ6 rev v1.1 + 外部 J-Link V9（WinUSB，四线 JTAG）在 OpenOCD/GDB 下实机验证连接、halt、读 PC/调用栈和 resume；其它 target/探针组合、真实 apptrace 和目标机 crash/watch 仍需对应板卡/探针验收，报告不会把离线通过写成硬件通过。
+- S502 已用经典 ESP32-D0WDQ6 rev v1.1 + 外部 J-Link V9（WinUSB，四线 JTAG）在 OpenOCD/GDB 下实机验证连接、halt、读 PC/调用栈和 resume；其它 target/探针组合、真实 apptrace 和目标机 crash/watch 仍需对应板卡/探针验收，报告不会把离线通过写成硬件通过。
