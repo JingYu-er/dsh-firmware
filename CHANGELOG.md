@@ -1,8 +1,8 @@
 # 更新日志
 
-## 未发布（开发中，尚未分配版本号）
+## 0.2.2 — 2026-12-21
 
-以下改动已进入 main，但**没有升版本、没有发布 npm、没有打 tag**；npm 最新发布仍是 0.2.1。
+本版在 0.2.1 的 Provider API 与 ESP32 实验性支持上，补齐 ESP32 调试、配置/部署、画布变量 Monitor、浏览器体验与开发工具链修复。
 
 ### 新增与扩展
 
@@ -15,7 +15,7 @@
 - **ESP32 真调试与观测**：`esp32_debug_session/eval/stop` 真实驱动 OpenOCD + GDB/MI，按 target 架构选 Xtensa/RISC-V GDB，支持远程附加、白名单命令/表达式/断点/寄存器栈内存、受控有限写、端口探测、会话租约与 turn/end/卸载清理；配置缺失不猜板型，拒绝 shell/load 与 flash/efuse 监控。`esp32_crash_decode` 解析 Xtensa/RISC-V panic/abort/assert/看门狗/栈溢出等并用 addr2line/gdb 符号化真实 ELF；`esp32_trace` 支持串口增量过滤和 OpenOCD `esp apptrace` 原始流；`esp32_debug_watch` 用显式远端短生命周期采样变量/寄存器，不抢占别的会话。
 - **共享路由与能力声明**：新增三个公共映射 `firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop`（STM32/ESP32 自动选路），ESP32 `capabilities` 声明 debug/register-read/watch/firmware-package 等已实现能力。工具计数：ESP32 原生 21 + 6 个共享公共路由 = 27；STM32 直接登记 51；registry 共 **78** 个不重名工具。`esp32_debug_watch`/`esp32_trace` 不与 STM32 不同语义工具强行合并，`esp32_debug_run` 未实现。
 - **ESP32 接入调试台面板**：前端按工程的 `console/provider` 结果切到 ESP32，加载完成前不触达 STM32 监视/外设树接口。调试页复用 OpenOCD + GDB 会话，支持启停、续租、继续/暂停/单步、构建、显式串口烧录、可选 OpenOCD 板级配置、变量/局部量、调用栈、断点与条件、Xtensa/RISC-V 通用寄存器以及值监视/硬件观察点。`refreshScopes` 的 GDB Python 探测被拒后回落到白名单只读 `print`；无断点启动时 ESP32 临时断点设在入口符号 `app_main`。（S502 时的边界；S507 起画布已接入变量监视，见下方 S507 条目。）ESP32 烧录串口由用户在串口列表选择；只按真实探测过的板级事实预选唯一端口，没有证据不猜。该面板以离线单测与静态浏览器桩为底座；S502 起底层 ESP32 调试引擎（EspMiClient）已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证，并通过浏览器桥在 `esp32-demo` 调试台点检了启动/继续/暂停/复位/停止/重开、断点命中、步过、工程外步入跳过、调用栈、局部变量、寄存器和 $pc 值监视（详见修复条目）；其余按钮与异常路径未逐项实机验收。
-- **ESP32 调试台补上「外设树」（S503）**：之前前端把 ESP32 的 `TreeSection` 隐藏且 `/svd/tree` 返回 404，现在改为按工程 target 读取 Espressif 官方 `espressif/svd`（Apache-2.0，固定提交 `be20aa12560889d6125d144cdb48cf615ac17628`）。新模块 `src/engine/esp32/svd.ts` 复用无依赖 SVD XML 解析器，映射为与 STM32 相同的外设→寄存器→位域结构；首次下载优先 jsDelivr、再 fastly、最后 GitHub raw，缓存到 `~/.dsh-firmware/esp32-svd/be20aa125608/<target>.svd`（兼容旧 `.dsh-stm32`），已有缓存离线复用、未覆盖的 target 明确提示暂无。经典 ESP32 官方 SVD 实际解析为 46 外设 / 2641 寄存器 / 9433 位域（JSON 约 730 KB）；展开外设沿用现有 GDB `x/Nxw` 值读取。新增 3 项离线测试覆盖映射、缓存 HTTP 路由与首次下载；全量 `npm test` **1699 pass / 0 fail**，`test:size`、`test:pack` 通过；已用真实 esp32-demo 工程验证下载解析，并在 J-Link 会话中确认 `x/1xw`/`x/8xw` 命令执行完成（真实浏览器里展开外设后的值显示待重启 DSH 后验收）。
+- **ESP32 调试台补上「外设树」（S503）**：之前前端把 ESP32 的 `TreeSection` 隐藏且 `/svd/tree` 返回 404，现在改为按工程 target 读取 Espressif 官方 `espressif/svd`（Apache-2.0，固定提交 `be20aa12560889d6125d144cdb48cf615ac17628`）。新模块 `src/engine/esp32/svd.ts` 复用无依赖 SVD XML 解析器，映射为与 STM32 相同的外设→寄存器→位域结构；首次下载优先 jsDelivr、再 fastly、最后 GitHub raw，缓存到 `~/.dsh-firmware/esp32-svd/be20aa125608/<target>.svd`（兼容旧 `.dsh-stm32`），已有缓存离线复用、未覆盖的 target 明确提示暂无。经典 ESP32 官方 SVD 实际解析为 46 外设 / 2641 寄存器 / 9433 位域（JSON 约 730 KB）；展开外设沿用现有 GDB `x/Nxw` 值读取。新增 3 项离线测试覆盖映射、缓存 HTTP 路由与首次下载；全量 `npm test` **1699 pass / 0 fail**，`test:size`、`test:pack` 通过；已用真实 esp32-demo 工程验证下载解析，并在 J-Link 会话中确认 `x/1xw`/`x/8xw` 命令执行完成（随后重启 DSH 在真实浏览器展开外设树，UART0 实时读出 `FIFO=0x00000026`、`CLKDIV=0x007002B6` 等寄存器值）。
 - **ESP32 调试台串口烧录更像“烧录”而不是手填 COM**：`/serial/ports` 附带板级事实里的 `esp32Ports`；调试台「构建与烧录」把烧录串口做成下拉（端口 + USB 描述），可「刷新串口」，有唯一探测证据时（本机为 COM6）自动预选，没有证据仍由用户选择；下载波特率默认 460800。ESP32 烧录前若同一个 COM 正被串口监控占着会先释放（别的端口不动），避免 esptool 打开串口失败。补充 `esp32-console-ui-units` / `esp32-debug-console-units` 回归（S495）。
 - **ESP32 烧录成功只显示「烧录完成」**：成功结果不再把整段工程一致性与 esptool 写入日志铺在调试台；仅 ESP32 串口烧录 `report.ok === true` 时显示单行「烧录完成」（成功色）并收起预选/串口说明。失败仍保留完整 message 与 errors，构建与 STM32 烧录提示不变（S496）。
 - **烧录串口下拉改用深色自绘菜单**：原生 `select` 在 Windows 展开的列表是白底，闭着虽是深色也不跟 DSH；新增通用 `D32Select` 复用探针选择那套 .d32-probe-select* 深色菜单（`listbox`、方向键/`Enter`/`Esc`、点外收起、选中 `check`），BuildCard 的串口选择不再用原生 `select`，选项仍为「COM6 · 描述 · `vid:pid`」并可刷新（S497）。
@@ -51,8 +51,13 @@
 - 既有真机验收保留：经典 ESP32-D0WDQ6/rev1.1/4MB/COM6 上官方工具链与共享 `firmware_doctor → esp32_probe → esp32_assets → firmware_build → firmware_flash → esp32_logs` 全部通过，真实烧录校验证据与启动日志齐全；target 事实 246 宏/7 未求值/16 区间、缓存与一致性四项均通过。其它型号未用于实物操作。
 - 本机官方 IDF v5.5.7 安装全 target 官方工具链后，走打包后的真实工具定义：`esp32_target_matrix` 列出 10 正式 + 2 硬件预览，Linux 主机预览单列，12 个 MCU 的 GCC 均找到；`esp32_target_facts(refresh)` 与 `esp32_doctor` 12/12 成功。真实 `esp32_project_create → esp32_build` 对 **10 个正式 + 2 个预览 target 全部成功（12/12 create、12/12 build，0 失败）**，预览的 h21/h4 返回 `listing:"preview"`；每项检查到 1 个 ELF 与 1 个 app `.bin`，构建约 118–178 s/项。只做编译，没有把这些型号当作硬件验收或写入实物芯片。
 - 真实刚构建的经典 ESP32 工程冒烟：`esp32_config get` 读取 1491 项、离线语法校验通过；`esp32_project_ops size (apply:true)` 调用官方 `idf.py size` 成功；`esp32_ota_package pack` 写出 161616 B 真实 app 包/manifest（magic `0xe9`、chip `0x0000`/esp32、6 segments，原构建与包 SHA-256 同为 `6b402668…`），以返回的 `manifestPath` 调 `verify` 八项一致性检查全 true 且 `matchesCurrentBuild:true`。这只是临时工程产物验证，不是 OTA 对目标板的实际升级。
-- 离线验证：`npm run build` 与 `tsc --noEmit` 通过；`npm test` **128 套件 / 1686 项通过 / 0 失败**（新增调试 14、配置分区 OTA 19、观测 24、调试台适配 7、ESP32 前端回归 4；target facts/catalog 9；原 provider/router/esp32 契约计数更新；本轮蓝牙端口隔离、提示来源归属、带缓冲波形首帧回归 3 项、调试台首帧 ref 回归 1 项、ESP32 工程登记回归 1 项）。`npm run test:pack` 全过；`npm run test:size`（版本仍 **0.2.1**）：包体 **2683.6 KB / 解包 10037.2 KB / 390 文件**，护栏通过。**未发布 npm、未打 tag、版本未提升。**
-- 真实桥接复验（浏览器桥 → 重启后的 DSH 4782，非静态桩）：ESP32 工程识别、状态页和目标/Flash/sdkconfig/产物展示正常；面板真实调用 IDF 构建 `esp32-smoke` 成功（target esp32、约 4.2 s、0 error/0 warning、ELF/BIN/MAP/分区表齐全）；面板真实烧录临时射频 QA 固件到 COM6 成功（460800 baud，多次 Hash of data verified，约 21.8 s）。无 OpenOCD 配置时点调试给出明确“需要提供 OpenOCD 配置”失败，不冒充实机 GDB。ESP32 画布变量降级为“变量不可用”。通道页真实 BLE 扫描发现 13–15 个附近设备；本机 TCP/UDP 回环源在真实通道页与画布 WiFi 节点都产生三通道数据（只证明软件链路，不冒充无线空口）。射频 QA 固件（BLE-only、WiFi-only、关闭全校准）均在同一位置——PHY 初始化失败加载校准数据后进入 full calibration——掉出 COM6 并循环重启，未能验证板载 WiFi/BLE 数据通道；随后已恢复原 `esp32-smoke` 固件，COM6 重新稳定枚举。真实桥接发现并修复：SPP 列表混入所有系统串口（含 AMT/普通 CH340）且无配对设备时仍可点打开、通道提示跨来源残留、带缓冲从运行画布切通道页时 `plotRect` 空 ref 崩溃；修复后刷新真实桥客户端验证 SPP 未扫描仅显示“还没扫描”、扫描 0 个后保持空列表并提示配对、无配对端口点击打开不再误开普通串口，切 WiFi 不再显示端口计数/BLE 扫描提示；带缓冲重载不再崩溃且帧继续刷新。
+- 离线验证（0.2.2 发布前）：`npm run build` 与 `npm run typecheck` 通过；`npm test` **130 套件 / 1708 项通过 / 0 失败**；`npm run test:size`：包体 **2714.7 KB**（上限 3906.3 KB）/ 解包 **10134.6 KB** / **394 文件**，护栏通过；`npm run test:pack` 全部通过。
+- 真实桥接复验（浏览器桥 → 重启后的 DSH 4782，非静态桩）：ESP32 工程识别、状态页和目标/Flash/sdkconfig/产物展示正常；面板真实调用 IDF 构建 `esp32-smoke` 成功（target esp32、约 4.2 s、0 error/0 warning、ELF/BIN/MAP/分区表齐全）；面板真实烧录临时射频 QA 固件到 COM6 成功（460800 baud，多次 Hash of data verified，约 21.8 s）。无 OpenOCD 配置时点调试给出明确“需要提供 OpenOCD 配置”失败，不冒充实机 GDB。该轮桥接时（S507 前）ESP32 画布变量仍为“变量不可用”，S507 起已改为 OpenOCD + GDB 快照 Monitor（见上）。通道页真实 BLE 扫描发现 13–15 个附近设备；本机 TCP/UDP 回环源在真实通道页与画布 WiFi 节点都产生三通道数据（只证明软件链路，不冒充无线空口）。射频 QA 固件（BLE-only、WiFi-only、关闭全校准）均在同一位置——PHY 初始化失败加载校准数据后进入 full calibration——掉出 COM6 并循环重启，未能验证板载 WiFi/BLE 数据通道；随后已恢复原 `esp32-smoke` 固件，COM6 重新稳定枚举。真实桥接发现并修复：SPP 列表混入所有系统串口（含 AMT/普通 CH340）且无配对设备时仍可点打开、通道提示跨来源残留、带缓冲从运行画布切通道页时 `plotRect` 空 ref 崩溃；修复后刷新真实桥客户端验证 SPP 未扫描仅显示“还没扫描”、扫描 0 个后保持空列表并提示配对、无配对端口点击打开不再误开普通串口，切 WiFi 不再显示端口计数/BLE 扫描提示；带缓冲重载不再崩溃且帧继续刷新。
+
+### 升级
+
+- 已安装 `dsh-firmware@0.2.1` 或 `dsh-firmware@0.2.0`：运行 `dsh plugin --profile desktop add dsh-firmware@0.2.2`，然后完全退出并重新启动 DSH。仍在使用旧包名 `dsh-stm32` 的用户先按 0.2.1 说明卸载旧包，再安装 `dsh-firmware@0.2.2`。
+- 现有 STM32/ESP32 工程、`.ioc`、构建目录、画布、调试台布局与缓存无需迁移；新状态写入 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容。ESP32 实机验收仍仅经典 ESP32；板载 Wi-Fi/BLE 数据通道尚未实机验收。
 
 ## 0.2.1 — 2026-12-20
 

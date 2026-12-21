@@ -4,11 +4,11 @@
 [![license](https://img.shields.io/github/license/JingYu-er/dsh-firmware)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4a6cf7)](#已知限制)
 [![MCU](https://img.shields.io/badge/MCU-STM32%20family-4a6cf7)](#已知限制)
-[![version](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
+[![version](https://img.shields.io/badge/version-0.2.2-orange)](https://github.com/JingYu-er/dsh-firmware/releases)
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与随包下发的 `stm32-workflow` SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 是**实验性支持**：npm 已发布 0.2.1 只有 9 项原生工具；main 上尚未发布、**仍未分配新版本号**的开发改动扩展到 21 项，不从 npm 安装即得到。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。未发布的调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布已接入变量监视：按工程固定走 OpenOCD + GDB 快照采样（每次读取短暂暂停目标、读后恢复），支持变量组/监视表与写后读回，RTT 仍不支持。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB（ESP-IDF v5.5.7，用 CH340 COM6 真机建工程、编译、460800 校验烧录与采集启动日志，并用外部 J-Link V9/WinUSB 四线 JTAG 验证 GDB 调试）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。main 同时新增随包下发的 `esp32-workflow` SKILL：把 ESP-IDF 工程的 `main` 入口、`app_`/`svc_`/`drv_` 三层组件、FreeRTOS/ISR、配置与分区事务以及 build→flash→logs 的验收边界写成硬规范。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；调试台 UI 仍以离线与浏览器桩验证为主；S502 起 ESP32 调试引擎 EspMiClient 已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/调用栈与 resume，并通过浏览器桥在 `esp32-demo` 调试台点检了继续/暂停/复位/停止/重开、断点、步过、工程外步入跳过、局部变量、调用栈、寄存器与 `$pc` 值监视；其余按钮与异常路径未逐项实机验收，也不把官方支持/编译通过或桩通过冒充实机验收。
+ESP32 provider 是**实验性支持**：0.2.2 随包发布 21 项原生工具和 6 个共享路由。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布已接入变量监视：按工程固定走 OpenOCD + GDB 快照采样（每次读取短暂暂停目标、读后恢复），支持变量组/监视表与写后读回，RTT 仍不支持。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB（ESP-IDF v5.5.7，用 CH340 COM6 真机建工程、编译、460800 校验烧录与采集启动日志，并用外部 J-Link V9/WinUSB 四线 JTAG 验证 GDB 调试）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。本版同时新增随包下发的 `esp32-workflow` SKILL：把 ESP-IDF 工程的 `main` 入口、`app_`/`svc_`/`drv_` 三层组件、FreeRTOS/ISR、配置与分区事务以及 build→flash→logs 的验收边界写成硬规范。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；S502 起 ESP32 调试引擎 EspMiClient 已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/调用栈与 resume，并通过浏览器桥在 `esp32-demo` 调试台点检了继续/暂停/复位/停止/重开、断点、步过、工程外步入跳过、局部变量、调用栈、寄存器与 `$pc` 值监视；其余按钮与异常路径未逐项实机验收，也不把官方支持/编译通过或桩通过冒充实机验收。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -22,7 +22,7 @@ ESP32 provider 是**实验性支持**：npm 已发布 0.2.1 只有 9 项原生�
 | 寄存器名与位域 | F1 |
 | 烧录后端 | probe-rs（CMSIS-DAP / DAPLink 优先）与 OpenOCD / STM32CubeProgrammer 回退 |
 | 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法） |
-| ESP32（实验性） | 已发布0.2.1：经典ESP32串口基线+9项工具。main未发布：21项工具、10正式+2预览target官方事实与编译、配置/分区/OTA、OpenOCD/GDB与观测、调试台接入（变量监视与画布变量 Monitor 快照采样已接入，RTT 不支持）；实机仍仅经典ESP32 |
+| ESP32（实验性） | 0.2.2：21 项原生工具、10 个正式 + 2 个预览 target 的官方事实与编译、配置/分区/OTA、OpenOCD/GDB 与观测、调试台（外设树/断点/值监视）、画布变量 Monitor（GDB 快照采样，写后读回；RTT 不支持）；实机仅经典 ESP32，板载 Wi-Fi/BLE 未验收 |
 
 **English:** [README_EN.md](./README_EN.md) · **更新日志：** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -62,7 +62,7 @@ dsh plugin --profile desktop add dsh-firmware
 
 `dsh plugin` 等价于在 profile 目录执行 `pnpm add`，并把 `dsh-firmware` 写入该 profile 的 `dsh.profile.bundles`。安装后完全退出 DSH 再启动（插件层只在进程启动时加载）。
 
-- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.1`
+- 校验：`dsh plugin --profile desktop why dsh-firmware` 显示 `0.2.2`
 - 卸载：`dsh plugin --profile desktop remove dsh-firmware`，随后重启 DSH
 - 装到 Web：把 `desktop` 换成 `web`
 
@@ -72,10 +72,10 @@ dsh plugin --profile desktop add dsh-firmware
 
 ```powershell
 dsh plugin --profile desktop remove dsh-stm32
-dsh plugin --profile desktop add dsh-firmware@0.2.1
+dsh plugin --profile desktop add dsh-firmware@0.2.2
 ```
 
-0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在 ESP32 上加入实验性支持、Provider API 与共享路由；main 的 ESP32 全型号/调试/配置等扩展仍未发布、版本号未提升。升级与变更详情见 [更新日志](CHANGELOG.md)。
+0.2.0 的对外名称迁移继续保持兼容，**现有 STM32 工程与用户数据不需要迁移**：旧 `stm32_*` 工具名、斜杠命令 `stm32-*`、API `/dsh-stm32/api/*`、工程清单与缓存路径及 `DSH_STM32_*` 环境变量都继续有效。0.2.1 在 ESP32 上加入实验性支持、Provider API 与共享路由；0.2.2 在 ESP32 上补齐全型号矩阵、配置/分区/OTA、OpenOCD/GDB 调试、调试台外设树与画布变量 Monitor，并新增 `esp32-workflow` SKILL。新状态目录为 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容且不搬迁。升级与变更详情见 [更新日志](CHANGELOG.md)。
 
 ### 补齐工具链
 
@@ -497,7 +497,7 @@ source [find target/stm32f1x.cfg]
 | 命令 | 作用 |
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
-| `node test/run-units.mjs` | 离线单测：126 套件、1670 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
+| `node test/run-units.mjs` | 离线单测：130 套件、1708 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
 | `node .dsh-firmware/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |
@@ -522,7 +522,7 @@ lib/                tsc 产物与复制后的资源（随包发布）
 assets/ioc/        仓库保存并随包发布的 .ioc 族模板（family）与 F1 参考模板（minimal）
 assets/templates/  .ioc 模板的仓库原始输入，仅开发参考，不进 npm 包
 templates/          建工程模板、寄存器模板、串口桥与 RTT 模板
-test/               123 个离线 *-units.test.mjs 套件及验收 / e2e 脚本
+test/               129 个离线 *-units.test.mjs 套件及验收 / e2e 脚本
 scripts/            构建、打包、体积与冒烟脚本
 docs/               开发笔记、精读指南、规格书、图表
 ```

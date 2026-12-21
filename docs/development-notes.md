@@ -1,5 +1,7 @@
 # 开发笔记（原 README）
 
+> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布；以下记录保留当时写作口径。
+
 ## 2026-12-21：ESP32 画布变量 Monitor 接入（S507）
 
 用户要求把 STM32 Monitor 通用化并让 ESP32 也能用，约定一次做完。实现不是把 STM32 的 Tcl 直接复用，而是保留通用服务/符号/采样层，增加 ESP32 的 GDB/MI 快照后端。
@@ -190,7 +192,7 @@ S502 的真正修复在 `EspMiClient.connect()`：`-gdb-set mi-async on` 之后�
 
 验证：新增 `esp32-units` 回归（假 IDF 走官方 argv，成功后必须有清单、索引和 `scanWorkspaceProjects` 命中）；`node --test test/esp32-units.test.mjs` 10 pass；`npm test` 一轮 128 套件 / 1686 pass / 0 fail。真实 `/projects?session=…&projectDir=…` 的 `entries` 已含 `esp32-demo`（另有 snake-console、snake-handheld、demo）；真实桌面切到调试台后下拉选项含 `esp32-demo`。另注：全量套件里未触碰的 `wave-buckets-units.test.mjs` 有偶发失败，单独复跑 6 次 4 过 2 败，与本次服务端改动无关。
 
-## 2026-12-20：ESP32 全型号工程链、调试、配置/部署与观测（未发布，版本保持 0.2.1）
+## 2026-12-20：ESP32 全型号工程链、调试、配置/部署与观测（0.2.2）
 
 - 用户要求一次性补齐除图形化 `.ioc` 类配置以外的 ESP32 全流程，随后明确排除 Flash encryption、secure boot、eFuse 写入等安全不可逆操作。本轮不升版本、不发布 npm、不打 tag；新增全部在 main 待后续决定发布。只保留原生 ESP-IDF 工作流，不重写构建/烧录/分区二进制生成器，不手写第二份 target/esptool 表。
 - **型号矩阵/泛化**：`target-facts.ts` 区分 IDF 正式与预览 target，仍为预览事实打标；新增 `target-catalog.ts` 从真实安装源的正式/预览列表、toolchain 文件、SoC 文件、export 后 PATH GCC、esptool 模块动态出 `esp32_target_matrix`。Linux 主机预览单列，12 个 MCU（10 正式 + `esp32h21`/`esp32h4` 预览）才算硬件 target。`esp32_project_create/build/flash` 根据 target 在官方列表中的归属决定 `--preview`，未知 target 不创建；doctor 由 target facts 架构与前缀选 GCC；已有官方安装可 `esp32_env_install(dryRun:false,confirm:true,targets)` 补装工具链。官方矩阵不把 IDF 支持或编译通过冒充插件实机验收，仅 `esp32` 标 hardwareValidated。
@@ -203,7 +205,7 @@ S502 的真正修复在 `EspMiClient.connect()`：`-gdb-set mi-async on` 之后�
 - **真产物事务冒烟（临时目录，不提交）**：对实际刚构建的经典 ESP32 ELF/BIN 调插件工具，`esp32_config get` 读到1491项、SHA d9e9c204…，离线 validate 通过；官方 `idf.py size` apply:true 成功；`esp32_ota_package pack` 生成161616B真实包与manifest（magic0xe9、chip_id0x0000、6 segments，包/源 SHA 6b402668…），verify 用返回的绝对 manifest 路径检查8项全 true 且 matchesCurrentBuild:true。第一次把 manifest 当对象/当相对 projectDir 的 basename 传给 verify 是调用者路径语义错，正确用返回的 manifestPath 或 outDir 即可；这是笔记中的使用提醒，不是实现缺陷。
 - **明确未做/未实测**：图形化引脚/外设/时钟与 CubeMX `.ioc`；Flash encryption/secure boot/eFuse/生成签名密钥；真实 JTAG 探针 attach/eval/变量内存；真实 apptrace 固件；物理各型号板级外设、无线、Flash/PSRAM。不得将这些写为已验收。未发布版本号保持0.2.1，未commit/push前工作区含上述新增源+编译lib。
 
-## 2026-12-20：ESP32 target 官方事实与一致性校验（未发布开发改动）
+## 2026-12-20：ESP32 target 官方事实与一致性校验（0.2.2）
 
 - 背景：ESP-IDF/esptool 已负责工具链、构建与烧录，插件不应复制一份会过期的芯片表；但要做 target 查询、板卡/工程核对和以后的寄存器/引脚事实，仍需按 **IDF 版本 + target** 从本机官方源派生。本轮仍只把经典 ESP32 视为实机验收范围，官方 `SUPPORTED_TARGETS` 不是插件的“全系可用”名单。
 - `src/engine/esp32/target-facts.ts`：读取 `tools/cmake/version.cmake`、`tools/idf_py_actions/constants.py`（正式/预览名单）、`tools/cmake/toolchain-<target>.cmake`、`soc/<target>/include/soc/soc_caps.h`、`soc.h`。`SOC_*` 数值宏只解析安全字面量（十进制/十六/二进制、括号、U/L 后缀），宏表达式不执行，单列 `unparsedSocCapMacros`；`soc.h` 成对 `*_LOW/*_HIGH` 派生成地址区间，不冒充可用 RAM/Flash。事实记录 5 个源文件字节数/SHA-256、版本、根目录、架构、工具链前缀、摘要。`targets/<IDF版本>/<target>.json` 按 target/版本隔离，缓存须同时通过自身摘要、当前版本/根目录和实时源哈希；损坏/变更自动重建并记录 previousIssues，`refresh:true` 强制重建。

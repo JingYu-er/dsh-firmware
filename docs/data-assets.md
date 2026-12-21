@@ -90,7 +90,7 @@ F1 SVD 从官方/上游现场生成并写入本机缓存。**非 F1 HAL 的 `.io
 - `scripts/assets/build-assets.mjs`、`family-assets.mjs` 是历史上的离线生成器/研究脚本，
   不参与运行时与发布构建；`.ioc` 模板原样随仓库保存，不要求反复生成或更新。
 
-## ESP32 target 事实（未发布改动）
+## ESP32 target 事实
 
 与 STM32 的上游派生分开，ESP32 的 target 事实源是本机已安装的 ESP-IDF，产物在
 `%USERPROFILE%\.dsh-firmware\esp32\targets\<IDF版本>\<target>.json`（可用

@@ -5,7 +5,7 @@ ESP32 是 `dsh-firmware` 的第二个内置 provider，使用 Espressif 官方 E
 
 ## 代码写作 SKILL（esp32-workflow）
 
-插件运行时会注册第二个随包 SKILL：`esp32-workflow`（与 `stm32-workflow` 并列，不替换它），给 ESP-IDF 工程写代码前加载。它把 `main/` 只做入口与 `components/` 下的 `app_` / `svc_` / `drv_` 三层、组件 CMake 的 `REQUIRES`/`PRIV_REQUIRES`、`esp_err_t` 错误处理、FreeRTOS/ISR/内存纪律、`esp32_config` 与 `esp32_partition` 事务、build→flash→logs 的验收证据写成硬规范，并明确：没有 ESP32 版 `esp32_debug_run`、不做 Flash encryption/secure boot/eFuse、画布变量监视未接入、其它 target 的编译通过不等于实机验收。主机端新增 skill 注册后需要重启 DSH 才能加载新脚本；注册代码在 `src/skill/esp32-workflow.ts`，由 `src/index.ts` 与 STM32 skill 一同注册。
+插件运行时会注册第二个随包 SKILL：`esp32-workflow`（与 `stm32-workflow` 并列，不替换它），给 ESP-IDF 工程写代码前加载。它把 `main/` 只做入口与 `components/` 下的 `app_` / `svc_` / `drv_` 三层、组件 CMake 的 `REQUIRES`/`PRIV_REQUIRES`、`esp_err_t` 错误处理、FreeRTOS/ISR/内存纪律、`esp32_config` 与 `esp32_partition` 事务、build→flash→logs 的验收证据写成硬规范，并明确：没有 ESP32 版 `esp32_debug_run`、不做 Flash encryption/secure boot/eFuse、其它 target 的编译通过不等于实机验收。主机端新增 skill 注册后需要重启 DSH 才能加载新脚本；注册代码在 `src/skill/esp32-workflow.ts`，由 `src/index.ts` 与 STM32 skill 一同注册。
 
 ## 当前能力
 
@@ -67,7 +67,7 @@ ESP-IDF 的工具链（GCC、GDB、OpenOCD、esptool、CMake、Ninja、Python �
 ESP32 派生缓存默认在 `%USERPROFILE%\.dsh-firmware\esp32`，可用 `DSH_ESP32_HOME` 覆盖。
 它不写入或清理 STM32 的 `.dsh-firmware` / `~/.dsh-firmware` 数据。
 
-## Target 官方事实与一致性（未发布改动）
+## Target 官方事实与一致性
 
 ESP-IDF 负责编译、链接与烧录；插件在需要查询或核对 target 时，只从本机已安装的官方源读取事实：
 
@@ -89,14 +89,14 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 
 **范围声明：**官方源列出某个 target（正式或预览）说明该版本 IDF 提供其事实与构建定义；本轮已用它创建并编译各 target，详见矩阵验收。但这不代表 `dsh-firmware` 已在该芯片板卡实机验收。插件真机验收范围仍是经典 ESP32；其它 target 的报告会标明未实机验收。
 
-## 全型号矩阵与预览 target（未发布开发改动）
+## 全型号矩阵与预览 target
 
 - 已安装的 ESP-IDF v5.5.7 在 `constants.py` 声明正式 `SUPPORTED_TARGETS` 10 项：`esp32`、`esp32s2`、`esp32s3`、`esp32c2`、`esp32c3`、`esp32c5`、`esp32c6`、`esp32c61`、`esp32h2`、`esp32p4`；预览 `PREVIEW_TARGETS` 中 `esp32h21`、`esp32h4` 有完整 target 文件，`linux` 是主机构建不是芯片，单列不进硬件矩阵。
 - `esp32_target_matrix` 不维护第二份手写型号表：每次从安装源读列表、toolchain 前缀、SoC 文件和 export 后 PATH 中的 GCC/探测别名，分别报告 `preview`、`compilerAvailable`、`factsCached` 与 `hardwareValidated`。官方支持、本机文件齐备、编译器已装、实机验收是四种不同事实。
 - 预览型号的 `esp32_target_facts` 返回 `preview:true` 并附提示；`project_create -> set-target -> build -> flash` 在调用官方 `idf.py` 时加 `--preview`，正式型号不加；没有出现在两个官方列表中的 target 在写工程前拒绝。`esp32_doctor` 从 target 架构和工具链前缀推导候选 GCC，不再写死经典 ESP32/少数型号。
 - 本机实际安装官方工具链后实测：12 个 MCU target 的 target facts 全部派生成功（XTENSA `esp32`、`s2`、`s3`；RISC-V 其余），doctor 全部成功，Linux 不算 MCU。走插件真实工具定义 `esp32_project_create → esp32_build`：正式10项 + 预览 h21/h4 共 **12/12 创建、12/12 编译成功、0失败**，每项都有实际 ELF 与 app `.bin`；预览项返回 `listing:"preview"`，构建约118–178 s/项（本机 IDF v5.5.7）。**这是编译验证，不等于这些芯片已上板实机验收。**
 
-## 无图形配置、分区与 OTA（未发布开发改动）
+## 无图形配置、分区与 OTA
 
 - 不做 `.ioc` 式外设/时钟/引脚图形配置。`esp32_config` 只对真实 `sdkconfig(.defaults)` 文本做事务：`set` 可把 `# CONFIG_X is not set` 改成赋值，`unset` 按 Kconfig 处理，整批非法键/值拒绝；保留注释、未知行和 CRLF。`set/unset/restore` 默认预览，`apply:true` 才写；已有文件必须带当前 SHA-256（不存在可用 `absent`）防并发覆盖。写前备份在 `DSH_ESP32_HOME`（默认 `~/.dsh-firmware/esp32`）的 `config-backups/<projectHash>`，恢复校验归属/内容哈希。`validate` 默认离线语法检查，可调用官方 `idf.py reconfigure`；`offline:true` 不依赖 IDF。
 - `esp32_partition` 生成/验证 IDF 风格 CSV，支持字节/`0x`/`K`/`M` 与常见 `nvs/phy_init/nvs_keys/factory/ota_N/otadata/storage/coredump` 名称推断；按 IDF `gen_esp32part.py` 规则检查表区、4K 数据/64K app 对齐、大小对齐、重叠/越界、唯一 otadata、NVS 最小空间、OTA 连续等大槽位。**Flash 容量未知就拒绝写入**；`write` 默认预览、已有文件需 hash、先备份，绝不手写二进制分区表；`idf-check`/`verifyWithIdf:true` 才调用官方生成器。
@@ -104,7 +104,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - `esp32_ota_package pack` 只复制真实已构建 app（优先 `flasher_args.json`），解析 24 字节 ESP image header（magic `0xE9`、segment count、entry、chip id、hash appended）并核对工程 target，写 `.bin` 与 `*.manifest.json`；同名不默认覆盖。manifest 记录包/构建源 SHA-256、镜像头解析结果与只读签名状态。`verify` 校验 manifest、文件归属与安全文件名、大小/哈希、magic/chip，并报告与当前构建差异；省略 `manifest` 时默认找 `outDir`（默认 `dist/ota`）唯一发布物，也可传 pack 返回的 `manifestPath`，若只传文件名则同时给同一 `outDir`。manifest 是完整性元数据不是数字签名；`verifySignature:true` 且提供只读 PEM `keyFile` 才调用官方 espsecure 验证已有签名，缺失如实标 `unavailable`。
 - **硬性边界：**不做 Flash encryption、secure boot 密钥生成/烧录或任何 eFuse 写入；没有新增这些工具。调试白名单也拒绝 `monitor flash/efuse`。
 
-## OpenOCD/GDB 调试（未发布开发改动）
+## OpenOCD/GDB 调试
 
 - `esp32_debug_session` 真实启动 OpenOCD 与 `gdb --interpreter=mi2`，按安装的 target facts 选 Xtensa 或 RISC-V GDB（`idf.py` 导出的 PATH 优先，再找 `IDF_TOOLS_PATH` 工具链包）。OpenOCD 只使用显式配置/参数或工程根 `openocd.cfg`；无法确定板型时列候选板配置并要求用户给出，不猜危险板型。
 - 会话绑定进程租约（空闲默认 90 s、硬上限 10 min）；`esp32_debug_eval` 在会话里执行受控 GDB 命令/表达式，超时、取消、过期、`turn/end`、卸载都会终止子进程并清状态。`attach:true` 可连接已有远程 GDB server。
@@ -112,18 +112,18 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - 共享入口 `firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 已按工程自动分派 STM32/ESP32；`esp32_debug_run` 尚未实现，不声明 `firmware_debug_run` 支持 ESP32。`esp32_debug_watch` 是独立只读观察工具，**不是** STM32 硬件 watch 的共享等价物。
 - 离线测试用真正可执行路径解析和受控假进程覆盖全链路；真实 OpenOCD 无对应探针时的失败诊断可复现。**没有用本机 COM6（CH340 串口）冒充 JTAG 探针**。S502 实机验收（经典 ESP32-D0WDQ6 rev v1.1 + 外部 J-Link V9 四线 JTAG，VTref≈3.28 V，WinUSB，OpenOCD v0.12.0-esp32-20260831，Xtensa GDB 17.1）：`interface/jlink.cfg` + `transport select jtag` + `adapter speed 1000` + `target/esp32.cfg`；两个 TAP 都是 `0x120034e5`，esp32.cpu0/cpu1 `Examination succeed`；构建产物 `Esp32DebugEngine` 的真实会话启动成功：`EspMiClient` 在连 target 前发 `-gdb-set remotetimeout 10`，`$pc=0x40083ee1 <esp_ptr_executable+5>`，`info threads` 列出 IDLE1/IDLE0/main/ipc1/ipc0，`bt` 读到 `prvIdleTask`/`vPortTaskWrapper`，`monitor resume` 后状态 running，`stop()` 正常释放 OpenOCD/GDB 且无残留进程。Windows 上 OpenOCD 的 J-Link 驱动需要 WinUSB 绑定（SEGGER 旧驱动下报 `No J-Link device found`）；本机曾临时切换驱动，SEGGER 原驱动为 `oem144.inf`。S502 经 `dev-bridge.cjs` 浏览器桥（8801→4659）在 `esp32-demo` 调试台实机点检：点击调试约 8.5 s 停 `app_main · main/esp32-demo.c:32`，显示 `config`/`__func__` 局部变量、`app_main→main_task→vPortTaskWrapper` 栈；继续→运行中，暂停→`cpu.c:64 esp_cpu_wait_for_intr`，复位→`monitor reset halt` 停空闲帧，停止/重开正常；第 42 行断点命中 `1×`，步过 42→43，43 行步入工程外函数后自动退回并标“工程外调用”；寄存器 `pc=0x400d8a9c`，`$pc` 值监视，点栈帧可打开源码。清理后无 OpenOCD/GDB 残留。未实机逐项验收变量/内存写入、条件断点、硬件观察点、步出、断线恢复及全部按钮。
 
-### 调试台面板（未发布开发改动）
+### 调试台面板
 
 - 调试台以 `GET /dsh-stm32/api/console/provider?projectDir=…` 识别工程，只有根 CMake 明确是 ESP-IDF 工程才切到 ESP32；识别完成前显示等待状态，不请求 STM32 的变量表或 STM32 SVD 接口。ESP32 的外设树使用独立数据源，STM32 仍走原路由。
 - ESP32 调试页沿用同一面板：构建、调试、烧录；调试使用 `debug/session` / `debug/eval` / `debug/touch` / `debug/stop` 的 ESP32 适配层，提供 OpenOCD + GDB、变量/局部量、调用栈、断点条件/命中次数、通用寄存器（含 Xtensa `a0`/`sp`/`pc`）、值监视和硬件观察点。无断点启动并对准入口时使用 `monitor reset halt` → `tbreak app_main` → `continue`。
 - ESP32 烧录必须在侧栏显式填写串口，留空时烧录按钮禁用、后端也拒绝；波特率默认 460800。OpenOCD 板级配置（例如 `board/esp32s3-builtin.cfg`）按工程保存在本机，只传给 ESP32 调试会话；留空时仍由引擎读取工程 `openocd.cfg` 或报告缺失，不自动猜板型。显式配置可填绝对路径；相对路径先相对工程目录，找不到再逐级向父目录查找（例如工作区根下的 `_scratch/xxx.cfg`），仍不存在的 scripts 相对名原样交给 OpenOCD。
 - 调试台 CPU 寄存器与当前展开外设的值只在目标停住后读取：命中 breakpoint、单步、暂停等新停点后刷新；继续/步进开始后清除旧值，停止或会话意外结束时也不保留。运行中点击外设寄存器、手动刷新寄存器不会向 GDB 发读取命令来中断目标，等下一次停住再显示。外设位域按无符号值显示；自动读取的外设只限当前展开的一个，前 40 个寄存器（既有上限），其余外设展开或手动刷新时再读。
-- ESP32 调试页提供「外设树」：数据来自 Espressif 官方 [espressif/svd](https://github.com/espressif/svd)（Apache-2.0，固定提交 `be20aa12560889d6125d144cdb48cf615ac17628`），复用无依赖 SVD XML 解析器并映射为与 STM32 相同的外设 / 寄存器 / 位域结构。首次按工程 target 下载（jsDelivr → fastly → GitHub raw）并缓存到用户状态目录 `~/.dsh-firmware/esp32-svd/be20aa125608/<target>.svd`（旧 `.dsh-stm32` 兼容）；已有缓存时离线复用，网络失败保留有效旧缓存，官方未覆盖的 target 明确提示暂无而不伪造数据。经典 ESP32 官方 SVD 实测解析出 46 个外设 / 2641 个寄存器 / 9433 个位域（整树 JSON 约 730 KB）；展开外设仍走现有 GDB `x/Nxw` 值读取。`src/engine/esp32/svd.ts`、`POST /svd/tree` 与前端均已接通；在 J-Link 会话内实测 `x/1xw`/`x/8xw` 执行完成，UI 展开外设后的值显示尚未作真实浏览器目视验收。
+- ESP32 调试页提供「外设树」：数据来自 Espressif 官方 [espressif/svd](https://github.com/espressif/svd)（Apache-2.0，固定提交 `be20aa12560889d6125d144cdb48cf615ac17628`），复用无依赖 SVD XML 解析器并映射为与 STM32 相同的外设 / 寄存器 / 位域结构。首次按工程 target 下载（jsDelivr → fastly → GitHub raw）并缓存到用户状态目录 `~/.dsh-firmware/esp32-svd/be20aa125608/<target>.svd`（旧 `.dsh-stm32` 兼容）；已有缓存时离线复用，网络失败保留有效旧缓存，官方未覆盖的 target 明确提示暂无而不伪造数据。经典 ESP32 官方 SVD 实测解析出 46 个外设 / 2641 个寄存器 / 9433 个位域（整树 JSON 约 730 KB）；展开外设仍走现有 GDB `x/Nxw` 值读取。`src/engine/esp32/svd.ts`、`POST /svd/tree` 与前端均已接通；在 J-Link 会话内实测 `x/1xw`/`x/8xw` 执行完成；重启 DSH 后在真实浏览器展开外设树，UART0 实时读出 `FIFO=0x00000026`、`CLKDIV=0x007002B6` 等寄存器值。
 - ESP32 画布已接入变量 Monitor（S507）：前端按工程 provider 把 Monitor 固定到 `esp32-gdb` 后端，使用 OpenOCD + GDB/MI **快照采样**——每次读取短暂暂停目标，批量读内存后恢复运行；它不是 STM32 OpenOCD Tcl 的非侵入直读，状态为 `nonIntrusive:false`、`snapshot:true`、`write:true`。变量表来自 ELF/DWARF：自动优先定位 `build/<project>.elf` 而非 bootloader，过滤 `< 0x1000` 的声明用无效低地址符号。读取、变量组、监视表、触发、暂停/继续/清空、CSV/录制等复用通用 Monitor 服务层；变量写入通过 `-data-write-memory-bytes` 的带引号十六进制发送，写完读回校验。画布 probe 节点的 OpenOCD 配置留空时，复用该工程调试台保存的配置（相对路径解析沿用 S505）。ESP32 Monitor 使用独立的引擎会话；Monitor 运行时调试台/`esp32_debug_session` 启动会拒绝并提示先到画布停止采样，反之调试会话占用探针时 Monitor 也拒绝启动；停止采样会关闭会话并释放探针。
 - ESP32 不使用 RTT 数据源：通道页和画布调色板隐藏 RTT，已有含 RTT 的流程在运行前明确报错；ESP32 的实时数据源仍为串口/蓝牙/WiFi 通道，变量采样走 GDB 快照 Monitor。
 - 验证边界：调试台适配后端测试与前端静态回归，并用静态浏览器桩注入 ESP32 provider/假 OpenOCD-GDB 响应，检查无 STM32 监视/外设树请求、构建调试面板、通用寄存器、值监视等。S502 起调试底层 ESP32 调试引擎（EspMiClient）已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/线程/调用栈、resume、释放进程等（详见上节）；S507 用真实 J-Link + `esp32-demo` 直接验证 `MonitorService → esp32-gdb`：符号定位正确，`xTickCount` 连续采样变化，`g_panic_entry_count[0]` 写入 0→1234 后读回并由下一样本确认、再恢复为 0，停止后探针已释放，调试台在 Monitor 占用时被拒绝。S507 收尾又用插件浏览器桥接真实 DSH 调试台（工程 `esp32-demo`）做了端到端实机点检：真实变量列表 5918 个 / 5759 个可用；开始、暂停/继续、清空、实时曲线连线、数值显示、监视表、写入读回与恢复、CSV 导出均正常（`xTickCount` 持续变化，`g_panic_entry_count[0]` 1234→0 读回确认）；测试后已停采样、恢复原流程并关桥。实测同时修正了运行前 probe 卡片仍显示 STM32 Tcl 标签、idle 页脚仍写非侵入读取的文案（现为 OpenOCD + GDB · 沿用调试台配置与快照读取）。现有通用边界：运行中新加变量节点需停止并重新运行才被采样；调试台点选/写入等设备相关主链路、面板构建、串口烧录与外设树另有离线/真机复验，详见 `CHANGELOG.md`。
 
-## 观测与崩溃分析（未发布开发改动）
+## 观测与崩溃分析
 
 - `esp32_crash_decode` 接受日志文本或文件，解析 Xtensa/RISC-V panic（PC/MEPC/MTVAL/MCAUSE/寄存器/Backtrace）、abort/assert、任务看门狗、栈溢出/金丝雀、`ELF file SHA256:` 等；ANSI/空行/普通日志不误判成崩溃。给定真实 ELF（或工程唯一 ELF）时，用官方 addr2line（首选）或 gdb 只读解析地址到函数/源码行并保留内联层；无 ELF/多 ELF/缺工具均明确 `unresolved` 原因，不对 32 位地址做 Thumb 清位。已用 IDF 自带真实 `test.elf` 验证符号化。
 - `esp32_trace`：串口模式复用共享串口桥，显式端口，支持 `start/poll/stop/status`、透明游标、重复日志计数、级别/正则过滤、窗口轮转 resync，不抢占其他会话。`persist:false` 随 turn 结束自动关闭。`apptrace` 模式经 OpenOCD telnet 发送官方 `esp apptrace start/status/stop` 采原始二进制流，并核对 sdkconfig 的 APPTRACE 条件；只保存原始流、不声称解码协议；连不上/命令被拒/目标文件 0 字节均失败。
@@ -145,7 +145,7 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 串口日志工具和现有串口桥共享会话，但它不会自动替用户找 ESP32 端口。烧录工具在启动
 `idf.py flash` 前要求已有 ELF/BIN；不会先全片擦除，也不使用 STM32 调试探针。
 
-## 2026-12-20：未发布改动的真机复核
+## 2026-12-20：真机复核（随 0.2.2 发布）
 
 同一台经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash / CH340 COM6，在已安装 ESP-IDF v5.5.7 上重新
 运行公开 `firmware_doctor → firmware_build → firmware_flash → esp32_logs`。`esp32_probe`
