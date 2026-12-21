@@ -432,7 +432,7 @@ export function describeSearchScope(paths: readonly string[], tail?: string): st
 
 /** 一条「点名了、本机却没有」的搜索结果告警。 */
 export interface SearchConfigWarning {
-  /** 目录从哪来：config = ~/.dsh-stm32/config.json，env = 环境变量。 */
+  /** 目录从哪来：config = ~/.dsh-firmware/config.json，env = 环境变量。 */
   source: "config" | "env";
   /** 那个不存在的路径。 */
   path: string;
@@ -464,7 +464,7 @@ export function searchConfigWarnings(
         (source === "config" ? "配置文件里的 " : "环境变量里的 ") +
         path +
         " 在本机不存在（配置可能是从别的机器拷来的），这一条搜不到工具；换机器后重跑 stm32_env_install，或手改 " +
-        (source === "config" ? "~/.dsh-stm32/config.json（DSH_STM32_CONFIG 可改位置）" : "STM32_BIN_DIRS / STM32_CUBEMX_ROOT"),
+        (source === "config" ? "~/.dsh-firmware/config.json（DSH_STM32_CONFIG 可改位置）" : "STM32_BIN_DIRS / STM32_CUBEMX_ROOT"),
     });
   };
 

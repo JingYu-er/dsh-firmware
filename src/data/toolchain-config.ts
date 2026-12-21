@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { envText as envValue, homeDir, toPosixPath as toPosix } from "./user-paths.js";
+import { statePath } from "../state-dirs.js";
 
 export const TOOLCHAIN_CONFIG_VERSION = 1;
 
@@ -77,7 +78,7 @@ let cache: CacheEntry | null = null;
 export function toolchainConfigPath(env: Record<string, string | undefined> = process.env): string {
   const override = envValue(env, "DSH_STM32_CONFIG");
   if (override !== "") return isAbsolute(override) ? override : homeDir(env) + "/" + override;
-  return toPosix(homeDir(env)) + "/.dsh-stm32/config.json";
+  return toPosix(statePath(homeDir(env), "config.json"));
 }
 
 /** 关掉配置读取（单测 / 想完全走环境变量时用）。 */

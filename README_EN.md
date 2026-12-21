@@ -180,8 +180,8 @@ Public tool names: `firmware_doctor`, `firmware_project_export`, `firmware_build
 | `stm32_assets` | Lists/verifies runtime-derived cache entries (generated family facts and F1 SVD) and clears the derived cache; repository `.ioc` templates are shipped source and are not cache entries |
 | `stm32_cache` | Lists, verifies, fetches and prunes the download cache (register-route CMSIS templates plus `upstream:*` derived entries) |
 | `stm32_project_create` | Scaffolds a project: `route:"hal"` from templates plus firmware package, `route:"register"` without CubeMX; both emit `openocd.cfg` |
-| `stm32_layout_fix` | Check and normalise the config files: the workspace index lives in `<workspace>/.dsh-stm32/workspace.conf`, the project description in the project root; dry run unless `apply=true` (backing up each rewritten file as `.bak`) |
-| `firmware_project_export` | Packs a project as a zip, excluding `build/`, `.dsh-stm32/`, `node_modules/`, `.git/` by default, optionally with prebuilt artifacts |
+| `stm32_layout_fix` | Check and normalise the config files: the workspace index lives in `<workspace>/.dsh-firmware/workspace.conf`, the project description in the project root; dry run unless `apply=true` (backing up each rewritten file as `.bak`) |
+| `firmware_project_export` | Packs a project as a zip, excluding `build/`, `.dsh-firmware/`, `node_modules/`, `.git/` by default, optionally with prebuilt artifacts |
 
 ### `.ioc`: inspect and edit
 
@@ -272,7 +272,7 @@ Charts are read as images: shape and order of magnitude (about ±0.5 of a minor 
 Non-STM32 parts are fetched once and cached:
 
 - `firmware_datasheet_fetch code=C25137` fetches by LCSC code; `all=true` fetches every `jlcpcb:` part the project uses; `file=` imports a PDF by hand.
-- Cache: `~/.dsh-stm32/datasheets/<code>/` (`meta.json` plus a PDF named after its content sha256); `DSH_STM32_DATASHEETS` relocates it. Cache hits make **no network calls**; failures are remembered for 24 hours and `refresh=true` retries.
+- Cache: `~/.dsh-firmware/datasheets/<code>/` (`meta.json` plus a PDF named after its content sha256); `DSH_STM32_DATASHEETS` relocates it. Cache hits make **no network calls**; failures are remembered for 24 hours and `refresh=true` retries.
 - `firmware_datasheet_lookup code=C25137 kind=electrical` jumps to the electrical characteristics page: the first 40 pages are indexed once (page numbers only), then text is read per page.
 - `firmware_datasheet_list` shows what is cached and how much space it takes.
 - The datasheet pin table can back `stm32_sch_to_ioc`: pass `datasheet=C25137` and pins whose signals are missing from the CubeMX database get candidates from the "Pin name / Alternate functions" columns, marked `(datasheet)`.
@@ -315,12 +315,14 @@ Colours, corner radii and button shapes follow the Knowledge Base panel in the s
 
 The right pane shares one history with the chat tab: it reads the session's event log from the host and sends through the session's own entry point, so a message typed in the panel shows up in the chat tab and vice versa. The host's composer below the conversation area is shared by every view; the workbench brings its own, so it hides that one while a workbench view is active and restores it when the view is left.
 
-Saving only touches text files inside the project (up to 512 KB, original line endings kept) and backs the file up to `~/.dsh-stm32/file-backups/` first. For files carrying `USER CODE` markers (main.c and friends) an edit outside the markers is reported in the breadcrumb — the next CubeMX regeneration will overwrite it — but saving is not blocked.
+Saving only touches text files inside the project (up to 512 KB, original line endings kept) and backs the file up to `~/.dsh-firmware/file-backups/` first. For files carrying `USER CODE` markers (main.c and friends) an edit outside the markers is reported in the breadcrumb — the next CubeMX regeneration will overwrite it — but saving is not blocked.
 
 The event timeline, failure attribution, pin and clock tables, artifact list and `.ioc` changes are not in the panel: an AI reads them faster than a person does, and the conversation has already reported every one of them. Ask the AI for a summary when you need it.
-Project identity comes only from the plugin's own manifest, **`<project root>/.dsh-stm32/project.json`** (`schema: 1`, `kind: "dsh-stm32.project"`, name and creation time). HAL, register-level, KiCad, and future chip projects are all discovered through this manifest; `.ioc`, `CMakeLists.txt`, `.kicad_pro`, and `program/` only describe the internal layout of an already identified project and are no longer used to guess whether a directory is a dsh-stm32 project. The manifest is written when a project is created or first used by the plugin, and an existing valid manifest is left unchanged. Within a known project, firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none match, `*.ioc` is scanned two levels deep and its parent becomes the firmware directory. The KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-stm32/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-stm32/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
+Project identity comes only from the plugin's own manifest, **`<project root>/.dsh-firmware/project.json`** (`schema: 1`, `kind: "dsh-stm32.project"`, name and creation time). HAL, register-level, KiCad, and future chip projects are all discovered through this manifest; `.ioc`, `CMakeLists.txt`, `.kicad_pro`, and `program/` only describe the internal layout of an already identified project and are no longer used to guess whether a directory is a dsh-stm32 project. The manifest is written when a project is created or first used by the plugin, and an existing valid manifest is left unchanged. Within a known project, firmware lives in `program/`, `firmware/`, `app/`, `user/`, `fw/`, `code/`, or the project root; when none match, `*.ioc` is scanned two levels deep and its parent becomes the firmware directory. The KiCad project lives in `hardware/`, `kicad/`, `hw/`, or `pcb/` (otherwise `*.kicad_pro` is scanned); configuration and baselines stay in `.dsh-firmware/` at the project root. Both locations can be written to `dsh-stm32.conf` (`firmware=` / `hardware=`), and an `ioc=` entry wins over all conventions. The workspace index always lives in `<workspace>/.dsh-firmware/workspace.conf` and the project description in the project root; `stm32_layout_fix` moves misplaced files (backing them up first).
 
-Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-stm32/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.
+Since S491 the plugin state directory is `.dsh-firmware/` (`~/.dsh-firmware/` per user). Legacy `.dsh-stm32/` directories remain compatible: when only the old path exists it is used in place (nothing is copied or moved), and a fresh path is written when neither exists. `dsh-stm32.conf`, the manifest `kind` and `DSH_STM32_*` environment variables keep their names.
+
+Opening the panel first loads the most recent records for the session, then appends live. Events are written every 30 seconds to `~/.dsh-firmware/evidence/<date>/<session>/` for replay and export, retained for 7 days and the last 20 sessions by default, all configurable. The panel shows only this session's project and debug session: in a session from another workspace, the panel stays empty instead of borrowing another session's project or debug output.
 
 ## Serial (Windows)
 
@@ -345,7 +347,7 @@ The reference validation board uses a CH340 (`1A86:7523`, COM5, 115200). The DAP
 
 ## Configuration
 
-### Config file (`~/.dsh-stm32/config.json`)
+### Config file (`~/.dsh-firmware/config.json`)
 
 Toolchain locations are maintained by the plugin: `stm32_env_install` writes this file and later tools read it, with no DSH restart and no environment variables required. Manual editing is supported:
 
@@ -386,16 +388,16 @@ The "STM32 toolchain" page under DSH settings offers three cards:
 | `STM32_BIN_DIRS` | Toolchain directory candidates, `;`-separated, replaces the built-in list entirely (auto-discovery still appends) | `C:/msys64/ucrt64/bin`, `C:/msys64/mingw64/bin` |
 | `STM32_CUBEMX_ROOT` | CubeMX root, replaces the built-in list | `C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeMX` |
 | `STM32_NO_DISCOVER` | Set to `1` to disable auto-discovery (built-in list only) | unset |
-| `DSH_STM32_CONFIG` | Alternate config file path | `%USERPROFILE%\.dsh-stm32\config.json` |
+| `DSH_STM32_CONFIG` | Alternate config file path | `%USERPROFILE%\.dsh-firmware\config.json` |
 | `DSH_STM32_NO_CONFIG` | Set to `1` to ignore the config file entirely | unset |
 | `DSH_STM32_CACHE` | Download cache root, supports `~` | `%LOCALAPPDATA%\dsh-stm32\cache` |
 | `DSH_STM32_DOWNLOADS` | Installer download directory, supports `~` | `%LOCALAPPDATA%\dsh-stm32\downloads` |
-| `DSH_STM32_HOME` | Plugin data root (config, evidence, snapshots, memo) | `%USERPROFILE%\.dsh-stm32` |
-| `DSH_STM32_EVIDENCE` | Evidence directory | `~/.dsh-stm32/evidence` |
+| `DSH_STM32_HOME` | Plugin data root (config, evidence, snapshots, memo) | `%USERPROFILE%\.dsh-firmware` |
+| `DSH_STM32_EVIDENCE` | Evidence directory | `~/.dsh-firmware/evidence` |
 | `DSH_STM32_EVIDENCE_FLUSH_SECONDS` | Flush interval (5–3600 s) | 30 |
 | `DSH_STM32_EVIDENCE_KEEP_DAYS` | Evidence retention in days (0–365, 0 = keep) | 7 |
 | `DSH_STM32_EVIDENCE_KEEP_SESSIONS` | Evidence retention in sessions (1–200) | 20 |
-| `DSH_STM32_SNAPSHOTS` | `.ioc` baseline directory | `~/.dsh-stm32/ioc-snapshots` |
+| `DSH_STM32_SNAPSHOTS` | `.ioc` baseline directory | `~/.dsh-firmware/ioc-snapshots` |
 | `DSH_STM32_OFFLINE` | Set to `1` to forbid network access; runtime-derived facts/SVD, CMSIS templates and firmware packages use local cache only and explicitly report missing entries; repository `.ioc` templates remain readable | unset |
 | `MSYS2_MIRROR` | Installer mirror; must be set together with `MSYS2_INSTALLER_SHA256` | official → TUNA → NJU → Aliyun |
 | `MSYS2_INSTALLER_URL` / `MSYS2_INSTALLER_SHA256` | Installer URL and checksum overrides; must be set together | official pinned release |
@@ -464,7 +466,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
 | `node test/run-units.mjs` | Offline unit tests: 1670 passing checks across 126 suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
-| `node .dsh-stm32/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
+| `node .dsh-firmware/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |
 

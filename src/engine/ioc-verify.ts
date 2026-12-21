@@ -19,7 +19,8 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { basename, isAbsolute, join, resolve } from "node:path";
 
 import { parseIocEntries } from "./ioc.js";
-import { STATE_DIR, acquireLock, cubeMxLaunch } from "./generate.js";
+import { acquireLock, cubeMxLaunch } from "./generate.js";
+import { statePath } from "../state-dirs.js";
 import { runStreaming } from "./subprocess-runner.js";
 import { describeCubeMxGuiConflict, findRunningCubeMxGui } from "./cube-mx-guard.js";
 import { locateCubemxDb, readIpParameterNames, readMcuFacts } from "./cubemx-db.js";
@@ -633,7 +634,7 @@ export interface IocVerifyReport {
  * 而不是让诊断失败——独立跑 verify 时本来就没有计划。
  */
 function readPlannedKeys(projectDir: string): Set<string> | null {
-  const dir = join(projectDir, STATE_DIR, "plans");
+  const dir = statePath(projectDir, "plans");
   let newest: { id: string; at: string } | null = null;
   for (const name of readdirSafe(dir)) {
     if (!name.toLowerCase().endsWith(".json")) continue;
@@ -771,7 +772,7 @@ export async function runIocVerify(
   }
   const beforeText = readFileSync(iocPath, "utf8");
   const stamp = new Date().toISOString().replace(/[-:T.]/gu, "").slice(0, 14);
-  const workDir = join(projectDir, STATE_DIR, "verify", stamp);
+  const workDir = statePath(projectDir, "verify", stamp);
   mkdirSync(workDir, { recursive: true });
   const snapshotPath = join(workDir, basename(iocPath));
   copyFileSync(iocPath, snapshotPath);

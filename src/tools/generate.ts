@@ -183,7 +183,7 @@ export function registerGenerate(ctx: DshContext): void {
   ctx.tools.register({
     name: GENERATE_TOOL,
     description:
-      "用 STM32CubeMX 无头模式（java -jar STM32CubeMX.exe -q）按 .ioc 生成代码，并把产物从 Src/Inc 落位到工程的 Core/Src、Core/Inc；目标文件已存在时搬运 USER CODE 区内容，覆盖前备份到 .dsh-stm32/backups。默认后台运行（首次 3–4 分钟），返回 jobId，用 job_output 看进度；foreground=true 则同步返回完整报告。dryRun=true 只生成不改工程（CubeMX 仍会写 Src/Inc）。skipIfUnchanged（默认 true）让 .ioc 没变时直接复用上次产物、跳过 CubeMX；thirdpartyPacks=auto 在没有 X-CUBE 扩展包的工程里生成期间临时停放第三方包索引（省约 25 s，结束自动还原）。只改 USER CODE、不动 .ioc 的日常循环不需要重新生成，改动只需 stm32_build + stm32_flash。",
+      "用 STM32CubeMX 无头模式（java -jar STM32CubeMX.exe -q）按 .ioc 生成代码，并把产物从 Src/Inc 落位到工程的 Core/Src、Core/Inc；目标文件已存在时搬运 USER CODE 区内容，覆盖前备份到 .dsh-firmware/backups。默认后台运行（首次 3–4 分钟），返回 jobId，用 job_output 看进度；foreground=true 则同步返回完整报告。dryRun=true 只生成不改工程（CubeMX 仍会写 Src/Inc）。skipIfUnchanged（默认 true）让 .ioc 没变时直接复用上次产物、跳过 CubeMX；thirdpartyPacks=auto 在没有 X-CUBE 扩展包的工程里生成期间临时停放第三方包索引（省约 25 s，结束自动还原）。只改 USER CODE、不动 .ioc 的日常循环不需要重新生成，改动只需 stm32_build + stm32_flash。",
     parameters: {
       type: "object",
       additionalProperties: false,

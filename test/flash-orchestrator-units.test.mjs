@@ -102,7 +102,7 @@ t("工程自带 openocd.cfg：接口按实见探针覆盖（target 等设置保�
   assert.ok(report.notes.some((n) => n.includes("自动覆盖 openocd.cfg 的 interface") && n.includes("interface/stlink-dap.cfg")), report.notes.join(" | "));
   const original = fs.readFileSync(path.join(projectDir, "openocd.cfg"), "utf8");
   assert.ok(original.includes("interface/cmsis-dap.cfg"), "工程原 openocd.cfg 不能被修改");
-  const runtime = fs.readFileSync(path.join(projectDir, ".dsh-stm32", "tmp", "openocd.interface_stlink-dap.cfg"), "utf8");
+  const runtime = fs.readFileSync(path.join(projectDir, ".dsh-firmware", "tmp", "openocd.interface_stlink-dap.cfg"), "utf8");
   assert.ok(runtime.includes("source [find interface/stlink-dap.cfg]"));
   assert.ok(runtime.includes("source [find target/stm32f1x.cfg]"));
 });

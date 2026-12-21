@@ -68,7 +68,7 @@ export function registerCodePatch(ctx: DshContext): void {
   ctx.tools.register({
     name: CODE_PATCH_TOOL,
     description:
-      "把 C 代码写进某个文件的 USER CODE 块（BEGIN 与 END 标记之间），块外字节原样保留；块不存在就失败并列出可用标签。写入前自动备份到 .dsh-stm32/backups，写完请接着 stm32_build。replace 替换块内全部内容，append 追加到块尾。",
+      "把 C 代码写进某个文件的 USER CODE 块（BEGIN 与 END 标记之间），块外字节原样保留；块不存在就失败并列出可用标签。写入前自动备份到 .dsh-firmware/backups，写完请接着 stm32_build。replace 替换块内全部内容，append 追加到块尾。",
     parameters: {
       type: "object",
       additionalProperties: false,

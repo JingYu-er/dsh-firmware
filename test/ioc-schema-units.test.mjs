@@ -42,7 +42,7 @@ function freshProject() {
 }
 
 function candidateText(projectDir, planId) {
-  return readFileSync(join(projectDir, ".dsh-stm32", "plans", planId + ".ioc"), "utf8");
+  return readFileSync(join(projectDir, ".dsh-firmware", "plans", planId + ".ioc"), "utf8");
 }
 
 const ENTITIES = ["mcu", "pin", "shared-signal", "nvic", "dma", "peripheral", "rcc", "project"];

@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { statePath } from "../state-dirs.js";
 
 export interface LspStatus {
   clangd: { available: boolean; version: string; path: string };
@@ -68,7 +69,7 @@ export function lspStatus(projectDir: string): LspStatus {
 /** 一键安装：调 winget，日志落盘；不阻塞请求。 */
 export function installClangd(): { started: boolean; message: string; logPath: string } {
   if (installChild !== undefined) return { started: false, message: "已经在装了，看日志", logPath };
-  const dir = join(homedir(), ".dsh-stm32");
+  const dir = statePath(homedir());
   try {
     mkdirSync(dir, { recursive: true });
   } catch {

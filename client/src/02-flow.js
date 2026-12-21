@@ -5895,7 +5895,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           ),
         ));
         if (config.provider === "json-symbols") {
-          fields.push(e("div", { key: "elf-provider-note", className: "d32-flow-hint" }, "读取工程 .dsh-stm32/monitor-symbols.json 或 monitor-symbols.map；也可在上面的 ELF 文件里填符号表文件绝对路径。"));
+          fields.push(e("div", { key: "elf-provider-note", className: "d32-flow-hint" }, "读取工程 .dsh-firmware/monitor-symbols.json 或 monitor-symbols.map；也可在上面的 ELF 文件里填符号表文件绝对路径。"));
         }
         const currentElf = typeof props.monitor.image?.elfPath === "string" ? props.monitor.image.elfPath : "";
         const count = Array.isArray(props.monitor.image?.symbols) ? props.monitor.image.symbols.length : 0;

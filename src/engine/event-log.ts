@@ -14,6 +14,7 @@ import { appendFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { toolchainConfigPath } from "../data/toolchain-config.js";
+import { statePath } from "../state-dirs.js";
 import {
   drainEvicted,
   eventSessionKey,
@@ -100,7 +101,7 @@ export function evidencePolicy(env: NodeJS.ProcessEnv = process.env): EvidencePo
 export function evidenceRoot(env: NodeJS.ProcessEnv = process.env): string {
   const custom = env.DSH_STM32_EVIDENCE;
   if (typeof custom === "string" && custom.trim() !== "") return path.resolve(custom.trim());
-  return path.join(homedir(), ".dsh-stm32", "evidence");
+  return statePath(homedir(), "evidence");
 }
 
 /** 会话键要能当目录名：只留安全字符，空的退回 unbound。 */

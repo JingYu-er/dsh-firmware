@@ -26,7 +26,7 @@ import {
 const key = (path) => path.replace(/\\/gu, "/").toLowerCase();
 
 /**
- * 这几条断言讲的是"没有任何点名来源时吃什么"。本机真装过以后 ~/.dsh-stm32/config.json 是存在的，
+ * 这几条断言讲的是"没有任何点名来源时吃什么"。本机真装过以后 ~/.dsh-firmware/config.json 是存在的，
  * 那是更高一层（配置 > 默认），所以这里必须把配置层关掉——否则测试结果取决于"开发机装没装过"。
  */
 const cleanEnv = (extra = {}) => ({ DSH_STM32_NO_CONFIG: "1", ...extra });

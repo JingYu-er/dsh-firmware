@@ -10,6 +10,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 
 import { configReadingDisabled } from "./toolchain-config.js";
 import { envText as envValue, homeDir, toPosixPath as toPosix } from "./user-paths.js";
+import { statePath } from "../state-dirs.js";
 
 export interface ProbeSelection {
   /** 选中的探针 key；空串表示自动选择。 */
@@ -23,7 +24,7 @@ export function probeSelectionPath(projectDir: string, env: Record<string, strin
   if (override !== "") return isAbsolute(override) ? override : toPosix(homeDir(env) + "/" + override);
   const dir = projectDir.trim();
   if (dir === "") return "";
-  return toPosix(resolve(dir) + "/.dsh-stm32/probe-selection.json");
+  return toPosix(statePath(resolve(dir), "probe-selection.json"));
 }
 
 export function readProbeSelection(projectDir: string, env: Record<string, string | undefined> = process.env): ProbeSelection {

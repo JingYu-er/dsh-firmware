@@ -39,7 +39,7 @@
 1. **零运行时依赖。** package.json 的 dependencies 是空的，devDependencies 只有 typescript 与 @types/node。所有宿主能力都靠注入：tools / subprocess / jobs / webServer / commands / skills / workingDirectory。宿主类型不随 asar 发布（只有编译后的 JS），所以 src/types.ts 手写了本插件真正用到的那一小块契约——这是有意的，不是偷懒。
 2. **engine 全部是「纯函数 + 显式注入」。** 凡是需要起进程的地方，都把 SubprocessService 当第一个参数传进去（`runBuild(subprocess, request)`、`runFlash(subprocess, request)`、`probeAll(subprocess, ...)`）。好处是单测可以塞假件，不用真装工具链：test/harness.mjs 与各套件里的 scriptedSubprocess 就是干这个的。
 3. **tools 只做三件事：校验、门禁、渲染。** 每个工具文件的结构是固定的：`<X>_TOOL` 常量 → 参数 schema → 输出 schema（report 上 additionalProperties: false）→ execute（resolveProjectDir + validateToolArgs + ensureToolchain + 调 engine）→ render（把 report 变成中文行）。业务逻辑写在 tools 里就是放错了层。
-4. **一切写盘都可回退。** 覆盖工程文件前先备份到 `<工程>/.dsh-stm32/backups/<YYYYMMDD-HHmmss>-<tag>`；文件编码认不出来就拒绝写而不是猜；超长路径走 `\\?\` 前缀；tar 解包先做路径与类型白名单。这条约定是四批审计（docs/logic-audit.md）之后的硬要求。
+4. **一切写盘都可回退。** 覆盖工程文件前先备份到 `<工程>/.dsh-firmware/backups/<YYYYMMDD-HHmmss>-<tag>`；文件编码认不出来就拒绝写而不是猜；超长路径走 `\\?\` 前缀；tar 解包先做路径与类型白名单。这条约定是四批审计（docs/logic-audit.md）之后的硬要求。
 
 ## 1. 整体框架
 
@@ -218,7 +218,7 @@ export function formatFlashReport(report: FlashReport): string[] { ... }  // 5. 
 | `stm32_assets` | assets.ts（314） | engine/assets 全套（内置资源定位、manifest 校验、ensureAssets） | 无 |
 | `stm32_cache` | cache.ts（306） | engine/cache 全套 | 无 |
 | `stm32_doctor` | doctor.ts（202） | doctor.runDoctor + collectChipConsistency（型号/启动文件/设备宏/.ld/Flash 五项一致性） | 无（它自己就是体检） |
-| `stm32_serial` | serial.ts（829，0.1.5 新增） | 无独立 engine 入口：engine/serial.ts 直接管 PowerShell 桥（文件 IPC：cmd/ done/ rx.ndjson tx.ndjson status.json）与端口记忆（`~/.dsh-stm32/serial.json`） | 无（P1 仅 Windows；非 Windows / 缺 PowerShell 在工具层返回 `unsupported-platform`，不起桥） |
+| `stm32_serial` | serial.ts（829，0.1.5 新增） | 无独立 engine 入口：engine/serial.ts 直接管 PowerShell 桥（文件 IPC：cmd/ done/ rx.ndjson tx.ndjson status.json）与端口记忆（`~/.dsh-firmware/serial.json`） | 无（P1 仅 Windows；非 Windows / 缺 PowerShell 在工具层返回 `unsupported-platform`，不起桥） |
 | —（基础设施） | project-dir.ts（120） | resolveProjectDir / validateToolArgs | — |
 
 两个「不像工具」的文件：**debug-session.ts 一个文件注册三个工具**（会话开 / eval / stop 共享同一份会话表，所以必须同文件）；**serial.ts 829 行**现在是 tools 层最大的，**regs.ts 735 行**次之（D 阶段从 272 涨到 735，+463 行），**route-plan.ts 576 行**第三——后者的输出 schema 要装下「逐外设代价矩阵 + 安装指引 + 缺件清单」三大块。
@@ -242,14 +242,14 @@ export function formatFlashReport(report: FlashReport): string[] { ... }  // 5. 
 | probe.ts（363） | 「找一个可执行文件并问它版本」。`ProbeTarget`（id/label/candidates/versionArgs/hint/impact/install/verify/installability）、`resolveFromDirs` / `resolveToolIn`（先按 binDirs 找，再按需回退到宿主 resolveExecutable——回退由 `ProbeOptions.allowPathFallback` 控制，安装自检时关掉，防「用 PATH 里的旧工具冒充刚装好的」）、`probeTarget` / `probeAll`、`msys64RootFromBinDirs`、`buildTargets(config)`（把 SearchConfig 变成 9 个探测目标）。 |
 | toolchain-gate.ts（495） | 门禁本体。`ToolchainCapability = build/flash/debug/generate`、`CAPABILITY_COMPONENTS`（build→gcc,cmake,ninja；flash→openocd；debug→openocd,gdb；generate→cubemx,cubemx-java）、`EnvCheckMode = block/warn/off`、`ensureToolchain`、`gateReportNotes`、`gateBlockedMessage`、`resetGateCache`。内部两条路：**快路径**（文件都在 → 再跑一次「主组件」的版本命令 smokeTarget，60 s 缓存）；**慢路径**（全量 probeAll，结果缓存 60 s，取消时**不写缓存**——审计 A27）。 |
 | data/search-roots.ts（421） | 搜索范围的事实表。DEFAULT_BIN_DIRS / DEFAULT_CUBEMX_ROOTS、discoverBinDirs / discoverCubeMxRoots（含 msys64 的 ucrt64/mingw64/clang64 变体）、`decodeRegistryText`（严格 UTF-8 不成就按 GB18030 解，审计 B9）、`readRegistryInstallDirs`、`resolveSearchConfig`（配置 > 显式 > 自动发现）、`searchConfigWarnings`、`describeSearchScope`。 |
-| data/toolchain-config.ts（370） | ~/.dsh-stm32/config.json 的读写。`TOOLCHAIN_CONFIG_VERSION = 1`、`ToolchainConfig{msys64,binDirs,cubeMxRoot,packages}`、`readToolchainConfig`、`writeToolchainConfig(expect)` 与 `updateToolchainConfig`（CAS：写入前比对快照，别人改过就冲突而不是覆盖，审计 A28）、`binDirsFromConfig` / `cubeMxRootsFromConfig`、`describeToolchainConfig`。 |
+| data/toolchain-config.ts（370） | ~/.dsh-firmware/config.json 的读写。`TOOLCHAIN_CONFIG_VERSION = 1`、`ToolchainConfig{msys64,binDirs,cubeMxRoot,packages}`、`readToolchainConfig`、`writeToolchainConfig(expect)` 与 `updateToolchainConfig`（CAS：写入前比对快照，别人改过就冲突而不是覆盖，审计 A28）、`binDirsFromConfig` / `cubeMxRootsFromConfig`、`describeToolchainConfig`。 |
 
 ### 5.3 构建与产物（2 个，543 行）
 
 | 模块 | 职责与关键导出 |
 | --- | --- |
 | build.ts（493） | `runBuild(subprocess, request)`：选 preset（`pickConfigurePreset` 优先 Debug）→ `cmake --preset` → `cmake --build` → `findElf`（= `pickElf`：CMakeCache 的 CMAKE_PROJECT_NAME 优先，否则取 mtime 最新的 .elf；`elfCandidates` 列出全部候选，`elfSelectionNote` 在候选多于 1 个时把「选了哪个、其他候选的 mtime」写进 notes）→ 解析内存占用（`parseMemoryUsage`，GNU ld 的 `RAM: 1584 B 20 KB 7.73%` 格式）→ 错误行（`parseBuildErrors`）与警告数（`countWarnings`）→ 按需跑 objcopy 出 hex/bin（`converted`，失败只写 note 不判失败）。辅助导出：`presetDirs`、`detectBuildDir`。 |
-| layout.ts（50） | 生成物的落位约定：`GEN_SRC_DIR = "Src"`、`GEN_INC_DIR = "Inc"`、`PROJECT_SRC_DIR = "Core/Src"`、`PROJECT_INC_DIR = "Core/Inc"`、`mapGeneratedPath(rel)`、`listGeneratedFiles`。CubeMX 无头模式吐在 `.dsh-stm32/gen/Src|Inc`，由这里映射回工程的 Core/。 |
+| layout.ts（50） | 生成物的落位约定：`GEN_SRC_DIR = "Src"`、`GEN_INC_DIR = "Inc"`、`PROJECT_SRC_DIR = "Core/Src"`、`PROJECT_INC_DIR = "Core/Inc"`、`mapGeneratedPath(rel)`、`listGeneratedFiles`。CubeMX 无头模式吐在 `.dsh-firmware/gen/Src|Inc`，由这里映射回工程的 Core/。 |
 
 ### 5.4 烧录、调试与诊断（9 个，4087 行）
 
@@ -270,7 +270,7 @@ export function formatFlashReport(report: FlashReport): string[] { ... }  // 5. 
 
 | 模块 | 职责与关键导出 |
 | --- | --- |
-| generate.ts（750） | 全仓库最复杂的一个。`STATE_DIR = ".dsh-stm32"`、`findIocFile`（只认「唯一」.ioc）、`detectLayout`（coupled / per-ip）、`runGenerate`：工程锁（`acquireLock`：pid + startedAt + `isProcessAlive` 探活，30 分钟兜底）→ 固件包定位 → 生成 CubeMX 脚本（`-Dfile.encoding=UTF-8`，审计 B18）→ 跑 CubeMX → 解析日志（generate-script.parseGenerateLog，以产物判据为准）→ 把 Src/Inc 搬进 Core/（preserve USER CODE）→ `assessGenerateProducts`（产物判据：applied 数为 0 或关键文件缺失时 ok 不能为真）→ 写 generate-cache → 落位后（以及缓存命中直接返回前）再跑一次 `refreshCubemxCmakeLists`，把 `cmake/stm32cubemx/CMakeLists.txt` 对齐磁盘上的 startup 与 hal_conf。 |
+| generate.ts（750） | 全仓库最复杂的一个。`STATE_DIR = ".dsh-firmware"`、`findIocFile`（只认「唯一」.ioc）、`detectLayout`（coupled / per-ip）、`runGenerate`：工程锁（`acquireLock`：pid + startedAt + `isProcessAlive` 探活，30 分钟兜底）→ 固件包定位 → 生成 CubeMX 脚本（`-Dfile.encoding=UTF-8`，审计 B18）→ 跑 CubeMX → 解析日志（generate-script.parseGenerateLog，以产物判据为准）→ 把 Src/Inc 搬进 Core/（preserve USER CODE）→ `assessGenerateProducts`（产物判据：applied 数为 0 或关键文件缺失时 ok 不能为真）→ 写 generate-cache → 落位后（以及缓存命中直接返回前）再跑一次 `refreshCubemxCmakeLists`，把 `cmake/stm32cubemx/CMakeLists.txt` 对齐磁盘上的 startup 与 hal_conf。 |
 | generate-script.ts（115） | `buildGenerateScript` 拼脚本（setCustomFWPath / SetCopyLibrary / ProjectManager 项）、`layoutCommand`、`parseGenerateLog`：UNKNOWN_COMMAND 先判；成功行不再「一票否决」错误（审计 A10）——CubeMX 缺包时也会打 Code successfully generated，所以 ok 由产物判据决定。 |
 | generate-cache.ts（168） | 生成缓存。`CACHE_FILE = "generate-cache.json"`、`sha256Text` / `sha256File`、`cubeMxStamp`、`computeCacheKey(iocSha, stamp, layout)`、`readCache` / `writeCache`、`cacheHit(entry, key, projectDir)`（key 命中还不够，文件 hash 也得对得上）。 |
 | usercode-merge.ts（142） | `parseUserCodeRegions` / `mergeUserCode` / `canMergeUserCode`：把旧文件 USER CODE 块里的内容搬进新生成的文件，保留 CRLF 风格，标出 droppedLabels。 |
@@ -291,7 +291,7 @@ export function formatFlashReport(report: FlashReport): string[] { ... }  // 5. 
 | register-clock.ts（261） | 寄存器版的时钟初始化代码生成（不碰 CubeMX）。按 line 取最高 SYSCLK：F100 24 / F101 36 / F102 48 / F103·F105·F107 72 MHz；HSE 8 MHz ×N（F101 走 HSE/2×9 凑 36 MHz）；FLASH latency 按频率给 0/1/2（F100 的设备头里没有 latency 字段，自动跳过）；APB1 在 >36 MHz 时 ÷2；HSE 起不来就退 HSI/2×N 并写警告。产出的 `clock_init()` 插在 main() 第一行，末尾 `SystemCoreClockUpdate()` 让 SysTick 与 delay_ms 跟着对。 |
 | register-linker.ts（152） | 寄存器版的链接脚本渲染：按型号换掉 `<DeviceId>_FLASH.ld` 的 MEMORY RAM/FLASH 两行。F100/F101/F102 的 RAM 不在 src/data/stm32f1.ts 的表里，用 CubeMX db 的最小值兜底**并明确警告**（宁可小——栈必须留在真 RAM 内）。 |
 | vscode-config.ts（118） | `VSCODE_PLACEHOLDERS`（gdb / toolchain / cmake / svd 四个占位符）、`detectVscodeFill`（按本机探测结果填）、`fillVscodeTemplate`（没值的整行删掉并记 dropped，绝不写空串）、`describeDroppedPlaceholder`。模板里因此不出现任何开发机绝对路径（审计 B1）。 |
-| project-export.ts（155） | `runExport`：收集源文件（跳过 build / .dsh-stm32 / node_modules / .git）→ 可选带 prebuilt（elf/hex/bin）→ 可选内联 README → 打 zip。 |
+| project-export.ts（155） | `runExport`：收集源文件（跳过 build / .dsh-firmware / node_modules / .git）→ 可选带 prebuilt（elf/hex/bin）→ 可选内联 README → 打 zip。 |
 | zip.ts（152） | 自写的最小 store-only zip（不压缩、不引依赖）：`crc32`、`makeZip`、`listZipEntries`（测试用来验内容）。 |
 
 ### 5.7 下载、缓存与固件包（7 个，2502 行）
@@ -512,7 +512,7 @@ sequenceDiagram
   alt SHA 变了
     A-->>M: 拒绝：源文件已被改过，重新 plan
   else SHA 一致
-    A->>F: 备份到 .dsh-stm32/backups/<stamp>-ioc
+    A->>F: 备份到 .dsh-firmware/backups/<stamp>-ioc
     A->>F: 原子替换（写 tmp → rename）
     A-->>M: appliedChanges + backupPath
   end
@@ -535,11 +535,11 @@ flowchart TD
   F --> G{"缓存命中且文件 hash 全对?"}
   G -->|是| Z["直接复用上次产物（skipped=true）"]
   G -->|否| H["thirdparty：无 X-CUBE 包时临时停放 pdsc 索引（省约 25 s）"]
-  H --> I["写 CubeMX 脚本到 .dsh-stm32/tmp/gen-<stamp>.txt<br/>-Dfile.encoding=UTF-8 + setCustomFWPath"]
+  H --> I["写 CubeMX 脚本到 .dsh-firmware/tmp/gen-<stamp>.txt<br/>-Dfile.encoding=UTF-8 + setCustomFWPath"]
   I --> J["java -jar STM32CubeMX.exe -q <script>"]
   J --> K["parseGenerateLog：UNKNOWN_COMMAND → commandErrors<br/>成功行不再一票否决错误"]
   K --> L["恢复 pdsc 索引（finally）"]
-  L --> M["搬产物：.dsh-stm32/gen/Src|Inc → Core/Src|Inc<br/>旧文件先读编码 → 认不出就 skipped-encoding<br/>能读就 mergeUserCode 保 USER CODE"]
+  L --> M["搬产物：.dsh-firmware/gen/Src|Inc → Core/Src|Inc<br/>旧文件先读编码 → 认不出就 skipped-encoding<br/>能读就 mergeUserCode 保 USER CODE"]
   M --> N["assessGenerateProducts：产物判据决定 ok<br/>（CubeMX 缺包时也会打 successfully generated）"]
   N --> O["写 generate-cache（key + 每个文件 sha256）"]
   O --> P["refreshCubemxCmakeLists：源清单跟着 startup / hal_conf 走<br/>设备宏、startup、HAL 模块清单三块；内容没变不写盘"]
@@ -567,7 +567,7 @@ flowchart TD
   F --> G["replaceLineRange：未改的行原字节照抄<br/>只把新增行按原编码插入，保留 CRLF/LF"]
   G --> H{"结果与原文相同?"}
   H -->|是| Y["回一句「内容没有变化」"]
-  H -->|否| I["备份到 .dsh-stm32/backups/<stamp>-patch"]
+  H -->|否| I["备份到 .dsh-firmware/backups/<stamp>-patch"]
   I --> J["写 tmp → rename（原子）"]
 ```
 
@@ -610,7 +610,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  A["runExport{projectDir, outDir, includePrebuilt}"] --> B["collectSources：递归收集<br/>跳过 build / .dsh-stm32 / node_modules / .git"]
+  A["runExport{projectDir, outDir, includePrebuilt}"] --> B["collectSources：递归收集<br/>跳过 build / .dsh-firmware / node_modules / .git"]
   B --> C{"includePrebuilt?"}
   C -->|是| D["带上 elf/hex/bin 到 prebuilt/"]
   C -->|否| E["只要源码"]
@@ -703,7 +703,7 @@ build-units、cache-units、cache-gc-units、assets-units、probe-error-units（
 
 约定：
 - 测试 import ../lib/，所以**改 src 必须先 npm run build**（否则测的是旧代码，最容易自欺的地方）。
-- run-units 用 DSH_STM32_NO_CONFIG=1 跑子进程，避免开发机上真实的 ~/.dsh-stm32/config.json 影响断言。
+- run-units 用 DSH_STM32_NO_CONFIG=1 跑子进程，避免开发机上真实的 ~/.dsh-firmware/config.json 影响断言。
 - 输出解析认四种结尾（node:test spec / tap / 自写 tests N / fail M / inline）；解析不到用例数会标红，而不是默默算 0。
 - 套件退出码非 0 一律算失败，即使它自己打印 fail=0。
 - 加套件必须手改 test/run-units.mjs 的 suites 数组——没有自动发现。
@@ -895,7 +895,7 @@ const fake = {
 - `src/engine/pinout.ts` 与 `/pinout`：引脚面板。`readPinout(projectDir, env)` 复用 `summarizeIoc`，`groupOfPin` / `groupPins` 决定分组与顺序（外设自然序在前，GPIO/调试口/时钟/虚拟引脚在后）；同一份报告里的 `physical` 来自 `readPhysicalLayout`（读 CubeMX `db/mcu/<Mcu.Name>.xml` 的 `Position`，`pinCount` 取最大脚号而不是去重后的名字数），客户端「方框」视图由 `pinBoxSides` 摊到四边、`PinBox` 渲染，没有 db 时只显示 `reason`。
 - `src/engine/fault-hints.ts` 与 `/faults`：故障页。`decodeFault` 是纯函数规则表，按最具体优先；没命中就返回空提示，不猜原因。`groupFaults` 按规则合并计数给面板显示，不改事件本身。
 - `/evidence` 与 `/replay`：列证据文件（`groupEvidenceFiles` 按会话分组，路径仍是唯一标识）、按路径还原事件；回放入口在时间线工具栏，不与实时事件混流。
-- `src/engine/ioc-diff.ts` 与 `/ioc-diff`、`/ioc-diff/save`、`/ioc-diff/restore`：当前 .ioc 与用户目录里基线的逐键差异；基线覆盖式保存，不依赖 git；`restoreIocKey` 把某个键写回基线值，写前备份到 `<工程>/.dsh-stm32/backups`。
+- `src/engine/ioc-diff.ts` 与 `/ioc-diff`、`/ioc-diff/save`、`/ioc-diff/restore`：当前 .ioc 与用户目录里基线的逐键差异；基线覆盖式保存，不依赖 git；`restoreIocKey` 把某个键写回基线值，写前备份到 `<工程>/.dsh-firmware/backups`。
 - `readIocKeysForPin` 与 `/ioc-keys`：引脚页「ioc」按钮查看该脚在 `.ioc` 里占的键（前缀匹配，退一步取第一段）。
 - `src/engine/breakpoint-hits.ts`：从 gdb 输出解析断点/观察点停点，`HitHistory` 环形 50 条；`/debug` 的 `hits` 给断点面板底部列表。
 - `DebugSessionManager` 的 `EvalTrace` 与 `recentTraces()`：`/debug` 的 `outputs` 给会话卡显示最近几次 gdb 原始输出（环形 20 条、每条留尾部 2000 字符）。

@@ -43,7 +43,7 @@ test("registerWorkspaceProject：首次写入带表头且用相对路径，重�
   const project = path.join(root, "demo");
   fs.mkdirSync(project);
   assert.equal(registerWorkspaceProject(root, project), true, "首次应写入");
-  const conf = path.join(root, ".dsh-stm32", "workspace.conf");
+  const conf = path.join(root, ".dsh-firmware", "workspace.conf");
   assert.equal(fs.existsSync(conf), true);
   const text = fs.readFileSync(conf, "utf8");
   assert.match(text, /^# dsh-stm32 工作区索引/m);
@@ -85,7 +85,7 @@ test("writeProjectConf/readProjectConf：写最小事实，重写保留 createdA
   assert.equal(again, createdAt, "createdAt 不应被重写改动");
 });
 
-test("工程身份只由 .dsh-stm32/project.json 决定，不依赖 HAL/KiCad 文件", () => {
+test("工程身份只由 .dsh-firmware/project.json 决定，不依赖 HAL/KiCad 文件", () => {
   const root = tempDir("scan-");
   const a = path.join(root, "alpha");
   const b = path.join(root, "beta", "inner");
@@ -128,11 +128,11 @@ test("project.json 损坏或类型不符时不认工程；合法清单重写保�
   const bad = path.join(root, "bad");
   const foreign = path.join(root, "foreign");
   const good = path.join(root, "good");
-  fs.mkdirSync(path.join(bad, ".dsh-stm32"), { recursive: true });
-  fs.mkdirSync(path.join(foreign, ".dsh-stm32"), { recursive: true });
+  fs.mkdirSync(path.join(bad, ".dsh-firmware"), { recursive: true });
+  fs.mkdirSync(path.join(foreign, ".dsh-firmware"), { recursive: true });
   fs.mkdirSync(good, { recursive: true });
-  fs.writeFileSync(path.join(bad, ".dsh-stm32", "project.json"), "{broken", "utf8");
-  fs.writeFileSync(path.join(foreign, ".dsh-stm32", "project.json"), JSON.stringify({ schema: 1, kind: "another-plugin", name: "x", createdAt: "x" }), "utf8");
+  fs.writeFileSync(path.join(bad, ".dsh-firmware", "project.json"), "{broken", "utf8");
+  fs.writeFileSync(path.join(foreign, ".dsh-firmware", "project.json"), JSON.stringify({ schema: 1, kind: "another-plugin", name: "x", createdAt: "x" }), "utf8");
   assert.equal(scanWorkspaceProjects(root).length, 0);
   assert.equal(ensureProjectMarker(good, "first"), true);
   const first = readProjectMarker(good);

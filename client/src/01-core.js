@@ -13374,7 +13374,7 @@ function waveRobustRange(rows, channelCount) {
         const lines = ["确定要删除" + label + "「" + path + "」吗？"];
         if (node.kind === "dir") lines.push("文件夹及其中的所有内容会一起移走。");
         if (dirty.length > 0) lines.push("有 " + String(dirty.length) + " 个未保存的改动会丢失：" + dirty.join("、"));
-        lines.push("删除后会移到回收站（~/.dsh-stm32/trash），需要时可以恢复。");
+        lines.push("删除后会移到回收站（~/.dsh-firmware/trash），需要时可以恢复。");
         if (typeof window === "undefined" || window.confirm === undefined || window.confirm(lines.join("\n")) !== true) return;
         setBusy(true);
         setOpError("");

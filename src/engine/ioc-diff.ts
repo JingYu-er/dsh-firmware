@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { statePath } from "../state-dirs.js";
 import { basename, join, resolve } from "node:path";
 import { findIocPath } from "./pinout.js";
 
@@ -53,7 +54,7 @@ export interface IocSnapshotReport {
 export function snapshotRoot(env: NodeJS.ProcessEnv = process.env): string {
   const custom = env.DSH_STM32_SNAPSHOTS;
   if (typeof custom === "string" && custom.trim() !== "") return resolve(custom.trim());
-  return join(homedir(), ".dsh-stm32", "ioc-snapshots");
+  return statePath(homedir(), "ioc-snapshots");
 }
 
 /** 一个工程一份基线，文件名取工程绝对路径的短哈希，换机器不冲突。 */
@@ -193,7 +194,7 @@ export type IocRestoreResult = { ok: true; report: IocRestoreReport } | { ok: fa
 
 /** 写 .ioc 前的备份目录：`<工程>/.dsh-stm32/backups`。 */
 export function iocBackupDir(projectDir: string): string {
-  return join(projectDir, ".dsh-stm32", "backups");
+  return statePath(projectDir, "backups");
 }
 
 /**

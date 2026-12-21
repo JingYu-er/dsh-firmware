@@ -4,7 +4,7 @@ DSH 0.3.x 的 Web 端口对页面和插件 API 都要求认证 Cookie。调试�
 
 ```
 普通浏览器 ──→ http://127.0.0.1:8801/index.html?real=1&session=...
-               │  静态：.dsh-stm32/harness（由 client-src/harness/build.mjs 生成）
+               │  静态：.dsh-firmware/harness（由 client-src/harness/build.mjs 生成）
                └─ /dsh-stm32/* ──→ http://127.0.0.1:<DSH 端口>（真实 client.js + web-api）
 ```
 
@@ -33,7 +33,7 @@ node client-src/harness/build.mjs
 ```
 
 - `npm run build`：TypeScript → `lib/`，并把 `client/client.js` 复制成 `lib/client.js`。
-- `harness/build.mjs`：把 `client/client.js` 拷进 `.dsh-stm32/harness/`（网页真正加载的静态文件）。
+- `harness/build.mjs`：把 `client/client.js` 拷进 `.dsh-firmware/harness/`（网页真正加载的静态文件）。
 - 只改了 `client/client.js` 也要重新跑 `harness/build.mjs` 并刷新页面。
 - 改了 `src/**/*.ts`（web-api、gdb-mi、debug-session 等）只 build 不够：**宿主进程不会热加载 ESM，需要重启 DSH 桌面版**才会用新 `lib/`。
 
@@ -86,7 +86,7 @@ node scripts/bridge-login.cjs --check --api http://127.0.0.1:9770
    ```
 
    不知道 session id 时，先开不带 `session` 的页面，只取 `api/status` 返回的 `sessionKey`。
-3. 页面右上角「工程：跟随会话」旁的下拉选工程（如 `demo`）。工程根目录映射由 `dsh-stm32.conf` / `.dsh-stm32/workspace.conf` 和 `/files` 决定。
+3. 页面右上角「工程：跟随会话」旁的下拉选工程（如 `demo`）。工程根目录映射由 `dsh-stm32.conf` / `.dsh-firmware/workspace.conf` 和 `/files` 决定。
 4. 进入「调试台」页签，左侧「调试」→「构建与烧录」→ 先确认探针（DAPLink / ST-Link）在线，再点「调试」。
 
 ## 排查

@@ -30,8 +30,8 @@ function makeProject(name) {
   // 四类必须排除的目录
   mkdirSync(join(projectDir, "build", "Debug"), { recursive: true });
   writeFileSync(join(projectDir, "build", "Debug", "CMakeCache.txt"), "CMAKE_HOME_DIRECTORY=D:/someone/else\n");
-  mkdirSync(join(projectDir, ".dsh-stm32", "backups"), { recursive: true });
-  writeFileSync(join(projectDir, ".dsh-stm32", "backups", "old.txt"), "backup\n");
+  mkdirSync(join(projectDir, ".dsh-firmware", "backups"), { recursive: true });
+  writeFileSync(join(projectDir, ".dsh-firmware", "backups", "old.txt"), "backup\n");
   mkdirSync(join(projectDir, "node_modules", "z"), { recursive: true });
   writeFileSync(join(projectDir, "node_modules", "z", "i.js"), "x\n");
   mkdirSync(join(projectDir, ".git"), { recursive: true });
@@ -58,7 +58,7 @@ function captureZip() {
   return { seen, zipImpl };
 }
 
-test("默认排除 build/、.dsh-stm32/、node_modules/、.git/，并写内联 README", async () => {
+test("默认排除 build/、.dsh-firmware/、node_modules/、.git/，并写内联 README", async () => {
   const projectDir = makeProject("demo");
   const { seen, zipImpl } = captureZip();
   const report = await runExport({ projectDir, zipImpl });

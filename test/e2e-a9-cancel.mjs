@@ -65,7 +65,7 @@ assert.match(report.message, /取消/u, "报告必须明确说是取消，而不
 const leftovers = ["Src", "Inc"].filter((dir) => existsSync(join(TARGET, dir)));
 log("残留目录：", leftovers.length === 0 ? "（无）" : leftovers.join("、"));
 assert.deepEqual(leftovers, [], "取消后半成品必须清理干净");
-assert.equal(existsSync(join(TARGET, ".dsh-stm32/lock.json")), false, "取消后锁必须释放");
+assert.equal(existsSync(join(TARGET, ".dsh-firmware/lock.json")), false, "取消后锁必须释放");
 
 // ── 3) 进程树：给宿主 3 s 宽限（graceMs）把 JVM 收掉 ──────────────────────────
 await new Promise((resolve) => setTimeout(resolve, 3000));

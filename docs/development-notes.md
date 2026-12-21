@@ -1,5 +1,16 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：插件状态目录改名为 `.dsh-firmware`，兼容旧 `.dsh-stm32`（S491）
+
+用户要求：`.dsh-stm32` 改为 `.dsh-firmware`，但仍然对 `.dsh-stm32` 保持兼容。
+
+改法：新增 `src/state-dirs.ts` 统一路径口径——`STATE_DIR=".dsh-firmware"`、`LEGACY_STATE_DIR=".dsh-stm32"`；`statePath(root, ...parts)` 先看新路径、再退回旧路径，两者都没有时返回新路径（新写入落新目录）；`stateDir(root)` / `preferStatePath` 同义。旧目录不复制、不搬家：本机 `demo/.dsh-stm32` 有 147,533 文件 / 7.06 GB，整目录搬运不可行；只存在旧文件时继续原地读写。新工程、新状态文件用 `.dsh-firmware`。
+
+- 工程状态：`project-conf` 的工程清单/工作区索引（旧清单与旧索引可读；`registerWorkspaceProject` 写新索引并保留旧索引）、`project-layout.configDir`、`generate.ts` 的 `STATE_DIR`、`ioc-plan`/`ioc-verify`/`code-patch`/`regs`/`scaffold` 的 plans/verify/backups/tmp、`flow-store`/`dashboard-store`、`ioc-diff` 的备份与快照、`openocd-config` 临时目录、monitor `recording`/`json-symbols`、`file-tree` 回收站与文件备份、`project-export` 与文件树跳过名单、`providers/stm32` 的识别证据（报实际命中的路径）。
+- 用户级状态：toolchain-config、serial-config、probe-selection、串口 IPC 根、workspace-memo、event-log evidence、facts、datasheet 缓存、lsp 日志、ioc-snapshots、home 级回收站与文件备份。
+- 文案：工具描述/技能/客户端提示（trash、monitor-symbols、备份目录等）改为 `.dsh-firmware`；`scripts/dev-bridge.cjs` 的 harness 先新后旧；旧的 DSH 环境变量名（`DSH_STM32_*`）与清单 `kind:"dsh-stm32.project"`、`dsh-stm32.conf` 文件名不动。
+- 回归：`test/state-dirs-units.test.mjs` 4 项——路径新优先/旧回退/无则新；工具链与串口配置旧 `~/.dsh-stm32` 可读、全新目录走新；工程清单与工作区索引旧读新写；flow 旧文档读取与 provider 证据路径。20 个既有测试的路径预期更新为新目录。`npm run build` 通过；`npm test` 129 套件 / 1690 pass / 0 fail。
+
 ## 2026-12-21：调试台切回后整页跟着滚（S489）
 
 现象：调试台滚轮下翻时整页被带着滚；只在「调试台 ↔ 对话」来回切换几次后出现，右栏同时卡在「正在定位当前会话…」。真实 DSH 桌面窗口复现；清掉工程 override 后 reload 不复现。

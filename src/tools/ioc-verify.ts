@@ -4,7 +4,7 @@
  * 背景：CubeMX 遇到不认识的键不报错、直接丢弃。USART 写入正确、而 TIM/ADC 丢失时，
  * 生成日志中没有任何 ERROR。唯一可靠的办法是令 CubeMX 把「理解结果」写回后再对比。
  *
- * 做法：把 .ioc 复制到 .dsh-stm32/verify/<stamp>/，用无头脚本 `config load` + `config save`
+ * 做法：把 .ioc 复制到 .dsh-firmware/verify/<stamp>/，用无头脚本 `config load` + `config save`
  * 令 CubeMX 重写这份副本（约 25–40 s，不生成代码），再 diff 出：丢失了哪些外设、引脚信号被改成什么、
  * CubeMX 补了哪些 SH 共享信号块、计划生成哪些 MX_*_Init。工程里的 .ioc 一个字节都不改动。
  */
@@ -210,7 +210,7 @@ export function registerIocVerify(ctx: DshContext): void {
   ctx.tools.register({
     name: IOC_VERIFY_TOOL,
     description:
-      "由 CubeMX 自身诊断一份 .ioc：把 .ioc 复制到 .dsh-stm32/verify/ 后用无头脚本 config load + config save 写回「CubeMX 的理解结果」，再对比出「哪些外设被静默丢弃、引脚信号被规范成什么、CubeMX 补了哪些 SH 共享信号块、计划生成哪些 MX_*_Init」，并给出缺失项提示。实测一次 100–180 s（load 约需 98 s，保存完成后进程有时不退出，按日志里的 SaveConfig 判定），不生成代码、不改动工程 .ioc。改完 .ioc 却不生效、或生成结果缺少某个外设时用该工具定位。",
+      "由 CubeMX 自身诊断一份 .ioc：把 .ioc 复制到 .dsh-firmware/verify/ 后用无头脚本 config load + config save 写回「CubeMX 的理解结果」，再对比出「哪些外设被静默丢弃、引脚信号被规范成什么、CubeMX 补了哪些 SH 共享信号块、计划生成哪些 MX_*_Init」，并给出缺失项提示。实测一次 100–180 s（load 约需 98 s，保存完成后进程有时不退出，按日志里的 SaveConfig 判定），不生成代码、不改动工程 .ioc。改完 .ioc 却不生效、或生成结果缺少某个外设时用该工具定位。",
     parameters: {
       type: "object",
       additionalProperties: false,

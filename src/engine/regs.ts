@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 
 import { resolveSearchConfig } from "../data/search-roots.js";
 import type { SubprocessService } from "../types.js";
-import { STATE_DIR } from "./generate.js";
+import { statePath } from "../state-dirs.js";
 import { chooseOpenocdTarget, readProjectFamily } from "../data/family.js";
 import { findProjectConfig, quoteForDisplay, toOpenOcdPath } from "./flash.js";
 import { liveProbeChoice, openocdTransportArgs } from "./doctor.js";
@@ -198,7 +198,7 @@ export async function runRegsRead(subprocess: SubprocessService, request: RegsRe
   }
 
   const script = buildRegsScript(addresses);
-  const tmpDir = join(projectDir, STATE_DIR, "tmp");
+  const tmpDir = statePath(projectDir, "tmp");
   const scriptPath = join(tmpDir, "regs-" + String(startedAt) + ".tcl");
   // A5：工程只读（Program Files、只读共享、库目录）时 mkdirSync 会直接抛，
   // 此前整个工具失败为未捕获异常；现在以错误结果返回，并指明哪个路径不可写。

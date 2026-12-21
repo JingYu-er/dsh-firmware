@@ -9,7 +9,7 @@
  *     否则那个 COM 口就永远是「被占用」，用户只能重启机器；
  *   - 通信只走文件：不用 socket、不用额外端口，出问题能直接 cat 目录里的东西复现。
  *
- * 文件布局（%USERPROFILE%/.dsh-stm32/serial/<sessionId>/，DSH_STM32_SERIAL_HOME 可改根）：
+ * 文件布局（%USERPROFILE%/.dsh-firmware/serial/<sessionId>/，DSH_STM32_SERIAL_HOME 可改根）：
  *   session.json  open 前写好的打开参数（桥只读一次）
  *   status.json   opening / open / closed / error + 计数器 + 错误分类
  *   rx.ndjson     收到的行 {t,d[,p]}；p=true 表示「没有换行的残行」（提示符这类）
@@ -31,7 +31,7 @@
  * 环境变量（都是为了可测与隔离）：
  *   DSH_STM32_SERIAL_BRIDGE    覆盖 bridge 脚本路径；指向 .js/.mjs/.cjs 时改用 node 跑（假桥，单测用）
  *   DSH_STM32_SERIAL_POWERSHELL 覆盖 powershell 可执行文件（默认 powershell.exe，退回 pwsh.exe）
- *   DSH_STM32_SERIAL_HOME      覆盖 IPC 根目录（默认 %USERPROFILE%/.dsh-stm32/serial）
+ *   DSH_STM32_SERIAL_HOME      覆盖 IPC 根目录（默认 %USERPROFILE%/.dsh-firmware/serial）
  *   DSH_STM32_SERIAL_PORTS     直接给出端口清单 JSON（跳过 WMI 查询，单测用）
  *   DSH_STM32_SERIAL_CONFIG    serial.json 路径（见 data/serial-config.ts）
  */
@@ -62,6 +62,7 @@ import {
   serialConfigPath,
 } from "../data/serial-config.js";
 import { envText as envValue, homeDir, toPosixPath as toPosix } from "../data/user-paths.js";
+import { statePath } from "../state-dirs.js";
 import type {
   SerialEncoding,
   SerialFlow,
@@ -202,7 +203,7 @@ const HINT_BY_KIND: Record<SerialErrorKind, string> = {
   "port-busy":
     "端口被其他程序占用：关闭串口助手 / 另一个 stm32_serial 会话 / 驱动自带的监视工具，再试一次。",
   "access-denied":
-    "文件或目录权限不足：检查 %USERPROFILE%\\.dsh-stm32\\serial 是否可写，或把 DSH_STM32_SERIAL_HOME 指到可写目录。",
+    "文件或目录权限不足：检查 %USERPROFILE%\\.dsh-firmware\\serial 是否可写，或把 DSH_STM32_SERIAL_HOME 指到可写目录。",
   "settings-invalid":
     "参数不合法：波特率 50…4000000、数据位 5…8、停止位 1/1.5/2、校验 none/odd/even/mark/space、流控 none/xonxoff/rtscts、timeoutMs ≤30000；端口名形如 COM3。",
   "bridge-start-timeout":
@@ -301,11 +302,11 @@ export const SERIAL_ERROR_SCHEMA: JsonSchema = {
 
 type Env = Record<string, string | undefined>;
 
-/** IPC 根目录：%USERPROFILE%/.dsh-stm32/serial（DSH_STM32_SERIAL_HOME 可整体改指）。 */
+/** IPC 根目录：%USERPROFILE%/.dsh-firmware/serial（DSH_STM32_SERIAL_HOME 可整体改指）。 */
 export function serialSessionsRoot(env: Env = process.env): string {
   const override = envValue(env, "DSH_STM32_SERIAL_HOME");
   if (override !== "") return toPosix(isAbsolute(override) ? override : homeDir(env) + "/" + override);
-  return toPosix(homeDir(env)) + "/.dsh-stm32/serial";
+  return toPosix(statePath(homeDir(env), "serial"));
 }
 
 /** 某个会话的 IPC 目录。 */

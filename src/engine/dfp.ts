@@ -25,6 +25,7 @@ import { inflateRawSync } from "node:zlib";
 import { expandHome } from "../data/user-paths.js";
 import { fetchOne } from "./fetch.js";
 import { decodeXml } from "./xml-entities.js";
+import { statePath } from "../state-dirs.js";
 
 export const DFP_SCHEMA = 1 as const;
 export const DFP_BASE_URL = "https://www.keil.com/pack/";
@@ -43,7 +44,7 @@ export function dfpRootInfo(env: NodeJS.ProcessEnv = process.env): DfpRootInfo {
   const localAppData = (env.LOCALAPPDATA ?? "").trim();
   if (localAppData !== "") return { root: path.join(localAppData, "dsh-stm32", "dfp"), origin: "LOCALAPPDATA" };
   const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-  if (home !== "") return { root: path.join(home, ".dsh-stm32", "dfp"), origin: "USERPROFILE" };
+  if (home !== "") return { root: statePath(home, "dfp"), origin: "USERPROFILE" };
   return { root: path.join(os.tmpdir(), "dsh-stm32-dfp"), origin: "临时目录" };
 }
 

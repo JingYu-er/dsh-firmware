@@ -22,6 +22,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { readProjectConf, readWorkspaceIndex } from "./project-conf.js";
+import { stateDir } from "../state-dirs.js";
 
 /** 程序目录的候选名，按优先级排；`""` 表示根目录本身。 */
 const FIRMWARE_CANDIDATES: readonly string[] = ["program", "firmware", "app", "user", "fw", "code", ""];
@@ -30,7 +31,7 @@ const FIRMWARE_CANDIDATES: readonly string[] = ["program", "firmware", "app", "u
 const HARDWARE_CANDIDATES: readonly string[] = ["hardware", "kicad", "hw", "pcb"];
 
 /** 扫描 KiCad 工程时跳过的目录名：历史版本、构建产物、插件自己的数据。 */
-const SCAN_SKIP: readonly string[] = [".history", "build", "node_modules", ".dsh-stm32", "Gerber", "bom"];
+const SCAN_SKIP: readonly string[] = [".history", "build", "node_modules", ".dsh-stm32", ".dsh-firmware", "Gerber", "bom"];
 
 export interface ProjectLayout {
   /** 工程根（用户选中的那层）。 */
@@ -39,7 +40,7 @@ export interface ProjectLayout {
   readonly firmwareDir: string;
   /** KiCad 目录；找不到时为空串。 */
   readonly hardwareDir: string;
-  /** 插件数据目录（`<project>/.dsh-stm32`），可能存在也可能不存在。 */
+  /** 插件数据目录（新 `<project>/.dsh-firmware`；旧 `.dsh-stm32` 存在时仍指向它），可能存在也可能不存在。 */
   readonly configDir: string;
   /** 判定依据，写进报告便于解释「为什么选了这个目录」。 */
   readonly notes: readonly string[];
@@ -209,7 +210,7 @@ export function resolveProjectLayout(projectDir: string): ProjectLayout {
     projectDir: root,
     firmwareDir,
     hardwareDir,
-    configDir: join(root, ".dsh-stm32"),
+    configDir: stateDir(root),
     notes,
   };
 }

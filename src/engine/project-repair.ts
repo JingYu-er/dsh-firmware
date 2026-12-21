@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { CONF_FILE_NAME, WORKSPACE_CONF_REL, parseConf, writeProjectConf } from "./project-conf.js";
+import { STATE_DIR } from "../state-dirs.js";
 
 export interface LayoutFixAction {
   readonly kind: "index-move" | "project-conf-move" | "none";
@@ -124,7 +125,7 @@ export function planLayoutFix(input: string): LayoutFixReport {
         kind: "index-move",
         from: rootConf,
         to: indexPathOf(workspaceRoot),
-        note: "工作区索引从工程根挪到 " + basename(workspaceRoot) + "/.dsh-stm32/workspace.conf（" + String(projects.length) + " 项）",
+        note: "工作区索引从工程根挪到 " + basename(workspaceRoot) + "/" + STATE_DIR + "/workspace.conf（" + String(projects.length) + " 项）",
       });
       for (const entry of projects) {
         const abs = resolve(projectDir, entry);

@@ -165,6 +165,7 @@ const suites = [
   "monitor-access-units.test.mjs",
   "web-api-units.test.mjs",
   "xcube-units.test.mjs",
+  "state-dirs-units.test.mjs",
   "schema-guard.mjs",
 ];
 

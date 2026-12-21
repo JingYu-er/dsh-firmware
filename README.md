@@ -190,8 +190,8 @@ STM32 引擎由内置 `stm32` provider 提供。通用工作流现有 16 个 `fi
 | `stm32_assets` | 查看、校验运行期从官方上游派生的缓存（已生成的族事实、F1 SVD）；清理派生缓存；仓库内 `.ioc` 模板随包保存、不计入派生缓存 |
 | `stm32_cache` | 查看、校验、拉取、清理下载缓存（寄存器版 CMSIS 模板，以及 `upstream:*` 运行期派生条目） |
 | `stm32_project_create` | 建工程：`route:"hal"` 用模板 + 固件包，`route:"register"` 建不依赖 CubeMX 的寄存器工程；两条路线均生成 `openocd.cfg` |
-| `firmware_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-stm32/`、`node_modules/`、`.git/`，可附编译产物 |
-| `stm32_layout_fix` | 检查并把配置文件归位：工作区索引在 `<工作区>/.dsh-stm32/workspace.conf`、工程描述在工程根；默认只报计划，`apply=true` 才改文件（先备份 `.bak`） |
+| `firmware_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-firmware/`、`node_modules/`、`.git/`，可附编译产物 |
+| `stm32_layout_fix` | 检查并把配置文件归位：工作区索引在 `<工作区>/.dsh-firmware/workspace.conf`、工程描述在工程根；默认只报计划，`apply=true` 才改文件（先备份 `.bak`） |
 
 ### `.ioc`：查看与修改
 
@@ -301,7 +301,7 @@ static void rtt_init(void) {
 非 STM32 器件（LDO、运放、传感器、接口芯片）第一次用到时，把厂商手册抓下来存本地：
 
 - `firmware_datasheet_fetch code=C25137` 按立创编号抓；`all=true` 抓本工程 `circuit` 源码里出现的全部 `jlcpcb:` 器件；`file=` 手工导入 PDF（反爬或没有编号时的退路）。
-- 缓存位置 `~/.dsh-stm32/datasheets/<编号>/`（`meta.json` + 以内容 sha256 命名的 PDF），可用 `DSH_STM32_DATASHEETS` 改目录。命中缓存时**不联网**；抓取失败记 24 小时负缓存，`refresh=true` 可强制重试。
+- 缓存位置 `~/.dsh-firmware/datasheets/<编号>/`（`meta.json` + 以内容 sha256 命名的 PDF），可用 `DSH_STM32_DATASHEETS` 改目录。命中缓存时**不联网**；抓取失败记 24 小时负缓存，`refresh=true` 可强制重试。
 - 器件编号来自工程里的 `circuit` 源码；手册缓存与 `dsh-ecad` 共用同一目录。
 - `firmware_datasheet_lookup code=C25137 kind=electrical` 直接翻到电气特性那一页：先读前 40 页建一次索引（只记页号），之后按页取正文。
 - `firmware_datasheet_list` 看已缓存哪几份、占多少空间。
@@ -345,12 +345,14 @@ static void rtt_init(void) {
 
 右栏与对话页共用同一条历史：读的是宿主给这条会话的事件日志，发送走会话自己的入口，所以在面板里发的话在对话页同样出现，反之亦然。宿主在会话区下面那个输入框在所有视图间共用，调试台自带输入框，因此把它临时隐藏、切换视图时还原。
 
-保存只写工程里的文本文件（512 KB 以内、保留原换行），写前备份到 `~/.dsh-stm32/file-backups/`；`main.c` 这类有 `USER CODE` 标记的文件，改动落在标记之外时面包屑会提示「下次 CubeMX 重新生成会覆盖」，但不阻止保存。
+保存只写工程里的文本文件（512 KB 以内、保留原换行），写前备份到 `~/.dsh-firmware/file-backups/`；`main.c` 这类有 `USER CODE` 标记的文件，改动落在标记之外时面包屑会提示「下次 CubeMX 重新生成会覆盖」，但不阻止保存。
 
 事件时间线、失败归因、引脚与时钟表、产物清单、`.ioc` 变更都不在面板里：这些内容 AI 读得比人快，对话里也已经逐条报过，面板再列一遍只是请人重读一次。需要时让 AI 调工具、或在对话里要一份汇总即可。
-工程身份只认插件自己的清单 **`<工程根>/.dsh-stm32/project.json`**（`schema: 1`、`kind: "dsh-stm32.project"`、名称与创建时间）。HAL、寄存器版、KiCad 或未来其他芯片工程都按这份清单发现；`.ioc`、`CMakeLists.txt`、`.kicad_pro`、`program/` 等只用于判断已知工程内部的布局，不再用来猜“这是不是一个 dsh-stm32 工程”。首次创建工程或首次在已有工程上使用插件时写入清单，已有清单不重复改写。程序目录取 `program/`、`firmware/`、`app/`、`user/`、`fw/`、`code/` 或工程根；这些候选都不命中时在该工程内按深度 2 扫描 `*.ioc`，命中的父目录就是程序目录；KiCad 工程取 `hardware/`、`kicad/`、`hw/`、`pcb/`（都没有时扫描 `*.kicad_pro`）；配置与基线在工程根的 `.dsh-stm32/`。两处位置可写进工程根的 `dsh-stm32.conf`（`firmware=` / `hardware=`），写了 `ioc=` 时以该文件所在的目录为准。工作区索引固定写在 `<工作区>/.dsh-stm32/workspace.conf`，工程描述固定写在工程根，放错时用 `stm32_layout_fix` 一键归位（先备份）。
+工程身份只认插件自己的清单 **`<工程根>/.dsh-firmware/project.json`**（`schema: 1`、`kind: "dsh-stm32.project"`、名称与创建时间）。HAL、寄存器版、KiCad 或未来其他芯片工程都按这份清单发现；`.ioc`、`CMakeLists.txt`、`.kicad_pro`、`program/` 等只用于判断已知工程内部的布局，不再用来猜“这是不是一个 dsh-stm32 工程”。首次创建工程或首次在已有工程上使用插件时写入清单，已有清单不重复改写。程序目录取 `program/`、`firmware/`、`app/`、`user/`、`fw/`、`code/` 或工程根；这些候选都不命中时在该工程内按深度 2 扫描 `*.ioc`，命中的父目录就是程序目录；KiCad 工程取 `hardware/`、`kicad/`、`hw/`、`pcb/`（都没有时扫描 `*.kicad_pro`）；配置与基线在工程根的 `.dsh-firmware/`。两处位置可写进工程根的 `dsh-stm32.conf`（`firmware=` / `hardware=`），写了 `ioc=` 时以该文件所在的目录为准。工作区索引固定写在 `<工作区>/.dsh-firmware/workspace.conf`，工程描述固定写在工程根，放错时用 `stm32_layout_fix` 一键归位（先备份）。
 
-打开面板会先补齐本会话最近的记录，之后实时追加。事件每 30 秒写入 `~/.dsh-stm32/evidence/<日期>/<会话>/`，可回放、导出；默认保留 7 天、最近 20 个会话，可在配置里调整。面板只展示本插件自己的工具调用，不含其他工具的调用。面板只显示本会话的工程与调试会话：换到另一个工作区的会话时，没有工程就是空面板，不会借用别的会话的工程与调试输出。
+从 S491 起插件状态目录使用 `.dsh-firmware/`（用户级为 `~/.dsh-firmware/`）；旧 `.dsh-stm32/` 仍然兼容：只有旧路径存在时继续原地读写（不复制、不搬迁旧目录），两边都没有时写新目录。`dsh-stm32.conf`、清单的 `kind` 与 `DSH_STM32_*` 环境变量保持原名。
+
+打开面板会先补齐本会话最近的记录，之后实时追加。事件每 30 秒写入 `~/.dsh-firmware/evidence/<日期>/<会话>/`，可回放、导出；默认保留 7 天、最近 20 个会话，可在配置里调整。面板只展示本插件自己的工具调用，不含其他工具的调用。面板只显示本会话的工程与调试会话：换到另一个工作区的会话时，没有工程就是空面板，不会借用别的会话的工程与调试输出。
 
 ## 串口（Windows）
 
@@ -376,7 +378,7 @@ static void rtt_init(void) {
 
 ## 配置
 
-### 配置文件（`~/.dsh-stm32/config.json`）
+### 配置文件（`~/.dsh-firmware/config.json`）
 
 工具链位置由插件维护：`stm32_env_install` 安装后写入该文件，后续工具直接读取，无需重启 DSH 或设置环境变量。也可手工编辑：
 
@@ -418,16 +420,16 @@ DSH 设置内的「STM32 工具链」页提供三张卡片：
 | `STM32_BIN_DIRS` | 工具链目录候选，`;` 分隔，整份替换内置列表（自动发现仍追加在尾部） | `C:/msys64/ucrt64/bin`、`C:/msys64/mingw64/bin` |
 | `STM32_CUBEMX_ROOT` | CubeMX 安装根，整份替换内置列表 | `C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeMX` |
 | `STM32_NO_DISCOVER` | 设为 `1` 关闭自动发现（仅用内置列表） | 不设 |
-| `DSH_STM32_CONFIG` | 替换配置文件路径 | `%USERPROFILE%\.dsh-stm32\config.json` |
+| `DSH_STM32_CONFIG` | 替换配置文件路径 | `%USERPROFILE%\.dsh-firmware\config.json` |
 | `DSH_STM32_NO_CONFIG` | 设为 `1` 完全不读配置文件 | 不设 |
 | `DSH_STM32_CACHE` | 下载缓存根目录，支持 `~` | `%LOCALAPPDATA%\dsh-stm32\cache` |
 | `DSH_STM32_DOWNLOADS` | 安装包下载目录，支持 `~` | `%LOCALAPPDATA%\dsh-stm32\downloads` |
-| `DSH_STM32_HOME` | 插件数据根目录（配置、证据、快照、备忘） | `%USERPROFILE%\.dsh-stm32` |
-| `DSH_STM32_EVIDENCE` | 证据目录 | `~/.dsh-stm32/evidence` |
+| `DSH_STM32_HOME` | 插件数据根目录（配置、证据、快照、备忘） | `%USERPROFILE%\.dsh-firmware` |
+| `DSH_STM32_EVIDENCE` | 证据目录 | `~/.dsh-firmware/evidence` |
 | `DSH_STM32_EVIDENCE_FLUSH_SECONDS` | 证据落盘间隔（5–3600 秒） | 30 |
 | `DSH_STM32_EVIDENCE_KEEP_DAYS` | 证据保留天数（0–365，0 = 不清理） | 7 |
 | `DSH_STM32_EVIDENCE_KEEP_SESSIONS` | 证据保留会话数（1–200） | 20 |
-| `DSH_STM32_SNAPSHOTS` | `.ioc` 基线目录 | `~/.dsh-stm32/ioc-snapshots` |
+| `DSH_STM32_SNAPSHOTS` | `.ioc` 基线目录 | `~/.dsh-firmware/ioc-snapshots` |
 | `DSH_STM32_OFFLINE` | 设为 `1` 禁止联网（运行期派生事实/SVD、CMSIS 模板与固件包仅用本地缓存；缺缓存会明确报错；仓库保存的 `.ioc` 模板照常读取） | 不设 |
 | `MSYS2_MIRROR` | 安装包镜像，必须与 `MSYS2_INSTALLER_SHA256` 同时设置 | 官方 → TUNA → NJU → 阿里云 |
 | `MSYS2_INSTALLER_URL` / `MSYS2_INSTALLER_SHA256` | 覆盖安装包地址与校验和，必须成对设置 | 官方固定版本 |
@@ -496,7 +498,7 @@ source [find target/stm32f1x.cfg]
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
 | `node test/run-units.mjs` | 离线单测：126 套件、1670 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
-| `node .dsh-stm32/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
+| `node .dsh-firmware/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |
 

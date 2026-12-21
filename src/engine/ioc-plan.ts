@@ -25,7 +25,8 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 
-import { findIocFile, STATE_DIR } from "./generate.js";
+import { findIocFile } from "./generate.js";
+import { LEGACY_STATE_DIR, statePath } from "../state-dirs.js";
 import { decodeIocKey, iocLogicalLines, parseIocEntries, summarizeIoc } from "./ioc.js";
 import { CORE_EXCEPTIONS, checkIocRules, extiIrqName } from "./ioc-rules.js";
 import { findPeripheralPreset, i2cParameters, peripheralPresetNames, pinDbName } from "../data/ioc-presets.js";
@@ -1417,7 +1418,7 @@ function devicesOfSignal(entries: Map<string, string>, signal: string): string[]
 }
 
 function planPaths(projectDir: string, planId: string): { planPath: string; candidatePath: string } {
-  const dir = join(projectDir, STATE_DIR, "plans");
+  const dir = statePath(projectDir, "plans");
   return { planPath: join(dir, planId + ".json"), candidatePath: join(dir, planId + ".ioc") };
 }
 
@@ -1791,7 +1792,7 @@ export function planIocChanges(request: IocPlanRequest): IocPlanReport {
   const candidateSha256 = sha256Hex(candidateText);
   const planId = sha256Hex(sourceSha256 + "\n" + candidateSha256).slice(0, 16);
   const paths = planPaths(projectDir, planId);
-  mkdirSync(join(projectDir, STATE_DIR, "plans"), { recursive: true });
+  mkdirSync(statePath(projectDir, "plans"), { recursive: true });
   writeFileSync(paths.candidatePath, candidateText, "utf8");
 
   const plan: IocPlan = {
@@ -1800,7 +1801,7 @@ export function planIocChanges(request: IocPlanRequest): IocPlanReport {
     candidatePath: paths.candidatePath, planPath: paths.planPath,
   };
   writeFileSync(paths.planPath, JSON.stringify(plan, null, 1), "utf8");
-  prunePlans(join(projectDir, STATE_DIR, "plans"));
+  prunePlans(statePath(projectDir, "plans"));
 
   const added = changes.filter((change) => change.before === null).length;
   const removedCount = changes.filter((change) => change.after === null).length;
@@ -1841,7 +1842,7 @@ function nowStamp(): string {
 }
 
 function backupIoc(projectDir: string, iocPath: string): string {
-  const dir = join(projectDir, STATE_DIR, "backups", nowStamp() + "-ioc");
+  const dir = statePath(projectDir, "backups", nowStamp() + "-ioc");
   mkdirSync(dir, { recursive: true });
   const target = join(dir, basename(iocPath));
   copyFileSync(iocPath, target);
@@ -1927,11 +1928,14 @@ export function rollbackIoc(request: { projectDir: string; backupFrom: string })
   const iocPath = findIocFile(projectDir);
   if (iocPath === null) return { ...empty, message: "没回滚：工程里找不到唯一的 .ioc" };
 
-  const backupRoot = join(projectDir, STATE_DIR, "backups");
+  const backupRoot = statePath(projectDir, "backups");
+  const legacyBackupRoot = join(projectDir, LEGACY_STATE_DIR, "backups");
   const resolved = isAbsolute(request.backupFrom) ? resolve(request.backupFrom) : resolve(projectDir, request.backupFrom);
-  const relative = resolved.startsWith(backupRoot + sep) ? resolved.slice(backupRoot.length + 1) : null;
+  const matchedRoot = resolved.startsWith(backupRoot + sep) ? backupRoot
+    : resolved.startsWith(legacyBackupRoot + sep) ? legacyBackupRoot : null;
+  const relative = matchedRoot === null ? null : resolved.slice(matchedRoot.length + 1);
   if (relative === null || !resolved.toLowerCase().endsWith(".ioc") || relative.includes("..")) {
-    return { ...empty, iocPath, message: "没回滚：只接受 .dsh-stm32/backups/ 下的 .ioc 备份路径（收到 " + resolved + "）" };
+    return { ...empty, iocPath, message: "没回滚：只接受 .dsh-firmware/backups/（兼容 .dsh-stm32/backups/）下的 .ioc 备份路径（收到 " + resolved + "）" };
   }
   if (!existsSync(resolved)) return { ...empty, iocPath, message: "没回滚：备份文件不存在：" + resolved };
 

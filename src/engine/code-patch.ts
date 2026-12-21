@@ -5,14 +5,14 @@
  * `/* USER CODE BEGIN X *\/` 与 `/* USER CODE END X *\/` 之间，否则 CubeMX 下次生成会覆盖掉。
  * 本模块负责将该约束变为**机械保证**：
  * - 目标块必须存在（找不到就报可用标签，让模型自己改，不猜）；
- * - 替换会先备份原文件到 .dsh-stm32/backups/<stamp>-patch/，再原子写（临时文件 + rename）；
+ * - 替换会先备份原文件到 .dsh-firmware/backups/<stamp>-patch/，再原子写（临时文件 + rename）；
  * - 只改目标块内的行，块外的字节原样保留（含 CRLF / 缩进 / 其它 USER CODE 区）。
  */
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { STATE_DIR } from "./generate.js";
+import { statePath } from "../state-dirs.js";
 import { decodeText, detectEncoding, replaceLineRange } from "./text-file.js";
 
 const MARKER = /^[ \t]*\/\* USER CODE (BEGIN|END) (.+?) \*\/[ \t]*$/u;
@@ -190,11 +190,11 @@ export function patchUserCode(request: CodePatchRequest): CodePatchReport {
   }
 
   // 备份 + 原子写
-  const backupDir = path.join(projectDir, STATE_DIR, "backups", backupStamp(fileRel) + "-patch");
+  const backupDir = statePath(projectDir, "backups", backupStamp(fileRel) + "-patch");
   fs.mkdirSync(backupDir, { recursive: true });
   const backupPath = path.join(backupDir, path.basename(fileRel));
   fs.copyFileSync(absPath, backupPath);
-  const tmpPath = absPath + ".dsh-stm32-tmp";
+  const tmpPath = absPath + ".dsh-firmware-tmp";
   fs.writeFileSync(tmpPath, spliced.bytes);
   fs.renameSync(tmpPath, absPath);
 

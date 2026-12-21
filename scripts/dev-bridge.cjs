@@ -3,7 +3,7 @@
  *
  *   node scripts/dev-bridge.cjs [--port 8801] [--api http://127.0.0.1:8940]
  *
- * - 静态：.dsh-stm32/harness/（index.html 访问时自动追加 ?real=1）
+ * - 静态：.dsh-firmware/harness/（旧 .dsh-stm32/harness/ 兼容；index.html 访问时自动追加 ?real=1）
  * - 代理：/dsh-stm32/* → 真实 DSH（插件 API 不鉴权；页面 401 不影响这里）
  * - 页面里的 host.js 在 real=1 时不再拦截 fetch，于是跑的是真 client.js + 真 web-api + 真 clangd。
  */
@@ -18,7 +18,11 @@ const valueOf = (name, fallback) => {
 };
 const port = Number(valueOf("--port", "8801"));
 const api = valueOf("--api", process.env.DSH_API_BASE || "http://127.0.0.1:8940");
-const root = path.resolve(__dirname, "..", ".dsh-stm32", "harness");
+const harnessRoots = [
+  path.resolve(__dirname, "..", ".dsh-firmware", "harness"),
+  path.resolve(__dirname, "..", ".dsh-stm32", "harness"),
+];
+const root = harnessRoots.find((candidate) => fs.existsSync(candidate)) ?? harnessRoots[0];
 const target = new URL(api);
 
 const types = {

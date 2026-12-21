@@ -6,9 +6,9 @@
 
 ## 命名与工程身份
 
-- 工程身份只由 `<工程根>/.dsh-stm32/project.json` 决定：`{ schema: 1, kind: "dsh-stm32.project", name, createdAt }`。`ensureProjectMarker()` 只为已存在的项目补齐清单，已有合法清单不重复改写；`writeProjectConf()` 改名时同步更新 `name` 并保留 `createdAt`。
+- 工程身份只由 `<工程根>/.dsh-firmware/project.json` 决定：`{ schema: 1, kind: "dsh-stm32.project", name, createdAt }`。`ensureProjectMarker()` 只为已存在的项目补齐清单，已有合法清单不重复改写；`writeProjectConf()` 改名时同步更新 `name` 并保留 `createdAt`。
 - `.ioc`、`CMakeLists.txt`、`.kicad_pro`、`program/` 只描述一个已识别工程的内部布局，不再参与“这是不是一个工程”的判断。HAL、寄存器、KiCad 与后续芯片工程共用同一清单。
-- 工作区索引在 `<工作区>/.dsh-stm32/workspace.conf`。旧索引中的工程首次列出或使用时自动补写清单；目录不存在或清单缺失的旧条目不会继续出现在工程选择器中。
+- 工作区索引在 `<工作区>/.dsh-firmware/workspace.conf`。旧索引中的工程首次列出或使用时自动补写清单；目录不存在或清单缺失的旧条目不会继续出现在工程选择器中。
 
 ## Agent 工具 `stm32_canvas`
 
@@ -49,14 +49,14 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 
 - 前端按采样批次对流程做拓扑求值（DAG）；循环依赖、缺失输入、未知端口与非法参数导致运行前校验失败。
 - 变量采样由后端 `MonitorService` 完成，通道数据源通过 `/wave/stream` SSE 独立读取；流程消费 `{seq, t, at, values, channels}` 样本，不阻塞探针读取。每个节点的历史供仪表盘量程与嵌入曲线使用，样本总量上限 20000。
-- 流程每次编辑后约 300 ms 自动保存到工程 `.dsh-stm32/flow.json`；页面使用 localStorage 仅作离线兜底。关闭/刷新前的未保存保护、流程导入导出与快捷键继续可用。
+- 流程每次编辑后约 300 ms 自动保存到工程 `.dsh-firmware/flow.json`；页面使用 localStorage 仅作离线兜底。关闭/刷新前的未保存保护、流程导入导出与快捷键继续可用。
 
 ## 文档格式、并发与仪表盘
 
 - **流程 v3**：`{ version: 3, savedAt, flow: { nodes, edges, definitions } }`。`definitions` 是可复用子流程；旧 v1（顶层 `nodes/edges`）与 v2（仅有 `nodes/edges`）读取时迁移到 v3，更高版本明确拒绝。上限为文件 2 MB、主流程 500 节点 / 2000 连线、64 个定义，单定义 200 节点 / 800 连线。
 - 读取返回 `{ exists, migrated, version, document, flow, savedAt, revision }`。`revision` 是规范化文档 JSON 的 SHA-256；每次成功保存得到新 revision，缺失文件为空串。
 - 写入是临时文件 + 原子替换并保留 `.bak`。POST 带 `expectedRevision`；与磁盘当前值不相等时不写入并返回 HTTP 409，新 revision 随错误或读取结果返回。只有显式 `force: true` 才跳过期望值检查。
-- 仪表盘文档保存在 `.dsh-stm32/dashboard.json`，v2 按「节点 + 输出端口」记录卡片，同一节点可插入多张；旧版按变量的本地布局自动迁移。支持可调行列网格（默认 12×8，单元 64×56 px）、插入前缩略网格框选、拖动移动/缩放、碰撞拒绝、复制、锁定、属性修改、右键移除、撤销/重做、重置、导入/导出。
+- 仪表盘文档保存在 `.dsh-firmware/dashboard.json`，v2 按「节点 + 输出端口」记录卡片，同一节点可插入多张；旧版按变量的本地布局自动迁移。支持可调行列网格（默认 12×8，单元 64×56 px）、插入前缩略网格框选、拖动移动/缩放、碰撞拒绝、复制、锁定、属性修改、右键移除、撤销/重做、重置、导入/导出。
 - 仪表盘卡片可嵌入数值、仪表盘（Gauge）、开关、进度条、滑块、输入框、按钮、下拉、模板等控件；变量与可写控件复用 Monitor 写变量接口，计算/显示节点只读并标明。节点删除后对应卡片自动清理。
 
 ## 分层与扩展点

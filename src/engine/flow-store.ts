@@ -7,6 +7,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { dirname } from "node:path";
+import { statePath } from "../state-dirs.js";
 
 export const PROJECT_FLOW_VERSION = 3;
 export const PROJECT_FLOW_MAX_BYTES = 2 * 1024 * 1024;
@@ -95,7 +97,7 @@ export function projectFlowRevision(document: ProjectFlowDocument): string {
 }
 
 export function projectFlowPath(projectDir: string): string {
-  return join(projectDir, ".dsh-stm32", "flow.json");
+  return statePath(projectDir, "flow.json");
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -298,8 +300,8 @@ export function writeProjectFlow(projectDir: string, rawFlow: unknown, options?:
   if (Buffer.byteLength(text, "utf8") > PROJECT_FLOW_MAX_BYTES) {
     return { ok: false, error: "流程文件超过 " + String(PROJECT_FLOW_MAX_BYTES) + " 字节上限" };
   }
-  const dir = join(projectDir, ".dsh-stm32");
   const path = projectFlowPath(projectDir);
+  const dir = dirname(path);
   const temp = path + ".tmp-" + String(process.pid) + "-" + String(Date.now());
   try {
     mkdirSync(dir, { recursive: true });

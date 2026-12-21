@@ -13400,7 +13400,7 @@ function waveRobustRange(rows, channelCount) {
         const lines = ["确定要删除" + label + "「" + path + "」吗？"];
         if (node.kind === "dir") lines.push("文件夹及其中的所有内容会一起移走。");
         if (dirty.length > 0) lines.push("有 " + String(dirty.length) + " 个未保存的改动会丢失：" + dirty.join("、"));
-        lines.push("删除后会移到回收站（~/.dsh-stm32/trash），需要时可以恢复。");
+        lines.push("删除后会移到回收站（~/.dsh-firmware/trash），需要时可以恢复。");
         if (typeof window === "undefined" || window.confirm === undefined || window.confirm(lines.join("\n")) !== true) return;
         setBusy(true);
         setOpError("");
@@ -24085,7 +24085,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           ),
         ));
         if (config.provider === "json-symbols") {
-          fields.push(e("div", { key: "elf-provider-note", className: "d32-flow-hint" }, "读取工程 .dsh-stm32/monitor-symbols.json 或 monitor-symbols.map；也可在上面的 ELF 文件里填符号表文件绝对路径。"));
+          fields.push(e("div", { key: "elf-provider-note", className: "d32-flow-hint" }, "读取工程 .dsh-firmware/monitor-symbols.json 或 monitor-symbols.map；也可在上面的 ELF 文件里填符号表文件绝对路径。"));
         }
         const currentElf = typeof props.monitor.image?.elfPath === "string" ? props.monitor.image.elfPath : "";
         const count = Array.isArray(props.monitor.image?.symbols) ? props.monitor.image.symbols.length : 0;

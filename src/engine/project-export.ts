@@ -37,7 +37,7 @@ export interface ExportReport {
 }
 
 /** 进包的排除目录：构建缓存（绝对路径雷区）、插件备份、git、node_modules。 */
-const SKIP_DIRS = new Set(["build", ".dsh-stm32", "node_modules", ".git"]);
+const SKIP_DIRS = new Set(["build", ".dsh-stm32", ".dsh-firmware", "node_modules", ".git"]);
 
 function collectSources(projectDir: string): Map<string, string> {
   const sources = new Map<string, string>();

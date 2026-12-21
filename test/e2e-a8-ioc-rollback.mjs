@@ -55,7 +55,7 @@ assert.equal(sha256Hex(readFileSync(iocPath, "utf8")), tamperedSha, "拒绝时�
 writeFileSync(iocPath, original);
 const plan3 = planIocChanges({ projectDir: TARGET, pins: [{ pin: "PA7", signal: "output", label: "led4" }] });
 assert.equal(plan3.ok, true, plan3.message);
-const planFile = JSON.parse(readFileSync(join(TARGET, ".dsh-stm32/plans", plan3.planId + ".json"), "utf8"));
+const planFile = JSON.parse(readFileSync(join(TARGET, ".dsh-firmware/plans", plan3.planId + ".json"), "utf8"));
 writeFileSync(planFile.candidatePath, readFileSync(planFile.candidatePath, "utf8") + "\r\n# tampered\r\n");
 const refused2 = applyIocPlan({ projectDir: TARGET, planId: plan3.planId });
 log("候选被改过后的 apply：", refused2.ok, refused2.message);

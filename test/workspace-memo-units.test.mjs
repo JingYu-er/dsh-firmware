@@ -10,11 +10,11 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("workspaceMemoPath：默认在 ~/.dsh-stm32 下，可用 DSH_STM32_HOME 覆盖", () => {
+test("workspaceMemoPath：默认在 ~/.dsh-firmware 下，可用 DSH_STM32_HOME 覆盖", () => {
   const home = tempDir("memo-home-");
   const env = { DSH_STM32_HOME: home };
   assert.equal(workspaceMemoPath(env), path.join(home, "last-workspace.txt"));
-  assert.match(workspaceMemoPath({}), /\.dsh-stm32[\\/]last-workspace\.txt$/u);
+  assert.match(workspaceMemoPath({}), /\.dsh-firmware[\\/]last-workspace\.txt$/u);
 });
 
 test("rememberWorkspace：写入后可读回，空白目录不覆盖已有记录", () => {

@@ -38,5 +38,5 @@ test("0.2.x 保持旧工具命名空间所依赖的 API 前缀、项目清单与
   assert.equal(WEB_API_PREFIX, "/dsh-stm32/api");
   assert.equal(CONF_FILE_NAME, "dsh-stm32.conf");
   assert.equal(PROJECT_MARKER_KIND, "dsh-stm32.project");
-  assert.equal(projectFlowPath("demo"), join("demo", ".dsh-stm32", "flow.json"));
+  assert.equal(projectFlowPath("demo"), join("demo", ".dsh-firmware", "flow.json"));
 });

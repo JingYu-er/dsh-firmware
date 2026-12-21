@@ -87,7 +87,7 @@ test("plan 只算不写：源文件 SHA-256 不变，候选文件已落盘", () 
   const report = planIocChanges({ projectDir, pins: [{ pin: "PA5", label: "led2", signal: "output" }] });
   assert.equal(report.ok, true, report.message);
   assert.equal(sha256Hex(readFileSync(iocPath, "utf8")), before, "plan 不许改 .ioc");
-  assert.equal(existsSync(join(projectDir, ".dsh-stm32", "plans", report.planId + ".ioc")), true);
+  assert.equal(existsSync(join(projectDir, ".dsh-firmware", "plans", report.planId + ".ioc")), true);
   const keys = report.changes.map((change) => change.key);
   assert.ok(keys.includes("PA5.Signal"), "应写入 PA5.Signal");
   assert.ok(keys.includes("PA5.GPIO_Label"));
@@ -325,7 +325,7 @@ test("引脚表没变就不重写 Mcu.PinN（serialWire 已就位时一个 Mcu.P
 
 
 function candidateText(projectDir, planId) {
-  return readFileSync(join(projectDir, ".dsh-stm32", "plans", planId + ".ioc"), "utf8");
+  return readFileSync(join(projectDir, ".dsh-firmware", "plans", planId + ".ioc"), "utf8");
 }
 
 test("peripherals(USART1)：一次写全引脚 Mode+Signal、Mcu.IPn、IPParameters", () => {

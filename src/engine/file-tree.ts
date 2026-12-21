@@ -10,6 +10,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { resolveSourceFile } from "./source-slice.js";
+import { statePath } from "../state-dirs.js";
 
 export interface ProjectFile {
   path: string;
@@ -120,7 +121,7 @@ export interface ProjectFileWrite {
 export type ProjectFileWritten = { ok: true; write: ProjectFileWrite } | { ok: false; error: string };
 
 /** 构建产物、依赖、IDE 缓存与 HAL 驱动不展开：人不会在树里点它们，列出来只会淹没源码。 */
-const SKIP_DIRS = new Set(["build", "node_modules", ".git", ".dsh-stm32", ".vscode", ".history", "out", "dist", "Drivers", "Middlewares"]);
+const SKIP_DIRS = new Set(["build", "node_modules", ".git", ".dsh-stm32", ".dsh-firmware", ".vscode", ".history", "out", "dist", "Drivers", "Middlewares"]);
 const MAX_DEPTH = 6;
 const MAX_FILES = 800;
 const MAX_BYTES = 512 * 1024;
@@ -315,7 +316,7 @@ export function deleteProjectEntry(projectDir: string, pathRaw: unknown): Projec
   } catch {
     return { ok: false, error: "文件或文件夹不存在：" + from.rel };
   }
-  const trashRoot = join(homedir(), ".dsh-stm32", "trash");
+  const trashRoot = statePath(homedir(), "trash");
   const base = basename(source.abs);
   let trash = "";
   try {
@@ -483,7 +484,7 @@ export function writeProjectFile(projectDir: string, file: string, text: string,
   let backup = "";
   if (!unchanged) {
     try {
-      const backupDir = join(homedir(), ".dsh-stm32", "file-backups");
+      const backupDir = statePath(homedir(), "file-backups");
       const backupPath = join(backupDir, String(Date.now()) + "-" + basename(target).replace(/[^\w.-]+/gu, "_"));
       mkdirSync(backupDir, { recursive: true });
       writeFileSync(backupPath, before, "utf8");

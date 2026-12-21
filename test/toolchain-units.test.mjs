@@ -32,7 +32,7 @@ import {
 } from "../lib/engine/toolchain-gate.js";
 
 // run-units.mjs 统一给子进程设了 DSH_STM32_NO_CONFIG=1（免得开发机上真实存在的
-// ~/.dsh-stm32/config.json 影响别的套件）；这个套件本身就是测配置层的，所以先清掉它，
+// ~/.dsh-firmware/config.json 影响别的套件）；这个套件本身就是测配置层的，所以先清掉它，
 // 需要"关掉配置"的那条断言再自己显式设置。
 delete process.env.DSH_STM32_NO_CONFIG;
 
@@ -150,7 +150,7 @@ test("binDirsFromConfig：没写 binDirs 时按 MSYS2 布局由 msys64 推导", 
 test("toolchainConfigPath：DSH_STM32_CONFIG（绝对/相对）> 主目录默认位置", () => {
   assert.equal(toolchainConfigPath({ DSH_STM32_CONFIG: "D:/x/config.json" }), "D:/x/config.json");
   assert.equal(toolchainConfigPath({ DSH_STM32_CONFIG: "sub/config.json", USERPROFILE: "D:/home/u" }), "D:/home/u/sub/config.json");
-  assert.equal(toolchainConfigPath({ USERPROFILE: "D:/home/u" }), "D:/home/u/.dsh-stm32/config.json");
+  assert.equal(toolchainConfigPath({ USERPROFILE: "D:/home/u" }), "D:/home/u/.dsh-firmware/config.json");
 });
 
 test("updateToolchainConfig：只改给定字段，其余从原文件保留", async () => {

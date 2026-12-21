@@ -36,7 +36,7 @@ test("约定式布局：program/ 与 hardware/ 各自被认出（S95）", () => 
   assert.equal(layout.projectDir, root);
   assert.equal(layout.firmwareDir, path.join(root, "program"));
   assert.equal(layout.hardwareDir, path.join(root, "hardware"));
-  assert.equal(layout.configDir, path.join(root, ".dsh-stm32"));
+  assert.equal(layout.configDir, path.join(root, ".dsh-firmware"));
   assert.ok(layout.notes.length > 0, "要给出判定依据");
 });
 
@@ -79,14 +79,14 @@ test("工作区扫描：根是工程时只列它自己，内部的 program/hardw
   assert.deepEqual(found.map((item) => item.name), [path.basename(root)]);
 });
 
-test("工作区扫描：只认插件清单，构建产物与 .dsh-stm32 不会混进来", () => {
+test("工作区扫描：只认插件清单，构建产物与 .dsh-firmware 不会混进来", () => {
   const root = tempProject("scan2");
   const project = path.join(root, "nfc");
   touch(path.join(project, "firmware"), "nfc.ioc", "");
   touch(path.join(project, "hardware"), "nfc.kicad_pro", "");
   assert.equal(ensureProjectMarker(project, "nfc"), true);
   touch(path.join(root, "build"), "CMakeLists.txt", "");
-  touch(path.join(root, ".dsh-stm32"), "CMakeLists.txt", "");
+  touch(path.join(root, ".dsh-firmware"), "CMakeLists.txt", "");
   touch(path.join(root, "vendor-only"), "vendor.ioc", "");
   const found = scanWorkspaceProjects(root);
   assert.deepEqual(found.map((item) => item.name), ["nfc"]);

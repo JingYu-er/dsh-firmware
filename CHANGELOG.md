@@ -22,6 +22,7 @@
 - **带缓冲切换通道页的崩溃**：通道流程运行后刷新再切到通道页，波形缓冲可能先于绘图 ref 挂载返回；`plotRect` 此时不再读取 `null`，按当前尺寸安全计算首帧，保留原有测距与框选行为。
 - **调试台首帧不挂 ref 导致整页跟着滚、右栏一直定位会话**：工程 override 非空时 `Channels` 的 pending 首帧根节点没有 `shellRef`，而 `useHostRect` / `useFitHeight` / `useChatSessionId` / `useComposerBridge` 的挂载 effect 只跑一次，识别完成后不再重测；`hostRect` 停在 null、不写 `position: fixed`，内容把整页撑高；右栏同时卡在「正在定位当前会话…」。现在 pending 与正式分支共用同一 `div.d32-app`、都挂 `shellRef`，并补了 `client-debug-units` 回归（S489）。
 - **ESP-IDF 工程建完不出现在调试台下拉**：`esp32_project_create` 只跑官方 `create-project` / `set-target`，没有写工程选择器认的 `.dsh-stm32/project.json` 与工作区索引，新建的 `esp32-demo` 扫描不到；当前工作区根 `demo` 自己带工程清单，按 S84 扫描只列根工程，兄弟工程更依赖索引。现在创建成功后会写工程清单并登记到父目录的工作区索引，并补 `esp32-units` 回归（S490）。
+- **插件状态目录改名为 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容**：新增 `state-dirs` 统一路径口径——新路径存在用新、只存在旧路径则继续原地读写（不复制/搬移旧目录，也不丢旧配置）；新工程与全新状态写 `.dsh-firmware`。工程清单、工作区索引、flow/dashboard、备份与快照、toolchain/serial 配置、证据缓存、回收站与前端提示同步更新；`dsh-stm32.conf` / `DSH_STM32_*` 环境变量与清单 `kind` 保持兼容。新增 `state-dirs-units` 4 项覆盖旧目录读取与写入落点，`npm test` 129 套件 / 1690 pass / 0 fail（S491）。
 
 ### 明确未做与范围
 

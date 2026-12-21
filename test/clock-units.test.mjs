@@ -254,7 +254,7 @@ test("写盘时 20 个 RCC 派生键全部重算（含 RCC.IPParameters 合并�
   assert.equal(String(plan.summaryAfter?.clocks.sysclkHz), "64000000", "候选文件回读的 SYSCLK 要跟着变");
 
   // 候选文件回读：20 个派生键逐个核对（不能只改 PLLMUL 就交差）
-  const candidate = parseIocEntries(readFileSync(join(TMP, ".dsh-stm32", "plans", plan.planId + ".ioc"), "utf8"));
+  const candidate = parseIocEntries(readFileSync(join(TMP, ".dsh-firmware", "plans", plan.planId + ".ioc"), "utf8"));
   const want = {
     "RCC.SYSCLKSource": "RCC_SYSCLKSOURCE_PLLCLK",
     "RCC.PLLSourceVirtual": "RCC_PLLSOURCE_HSE",

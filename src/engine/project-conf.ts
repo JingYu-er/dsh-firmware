@@ -11,11 +11,14 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { LEGACY_STATE_DIR, STATE_DIR, statePath } from "../state-dirs.js";
 
 /** 两个位置用同一个文件名。 */
 export const CONF_FILE_NAME = "dsh-stm32.conf";
 /** 工程身份只认插件自己的清单，不依赖 HAL / CubeMX / KiCad 或任何厂商工具链的文件。 */
-export const PROJECT_MARKER_REL = ".dsh-stm32/project.json";
+export const PROJECT_MARKER_REL = STATE_DIR + "/project.json";
+/** 旧目录里的工程清单：新版本只读兼容，不再作为写入口。 */
+export const LEGACY_PROJECT_MARKER_REL = LEGACY_STATE_DIR + "/project.json";
 export const PROJECT_MARKER_KIND = "dsh-stm32.project";
 const PROJECT_MARKER_SCHEMA = 1;
 
@@ -23,10 +26,12 @@ const PROJECT_MARKER_SCHEMA = 1;
  * 工作区索引的规范位置（S128）。
  *
  * 索引与工程描述都是 `key=value`，放在同一个文件里就必然出现「这一行属于谁」的歧义；
- * 从 S128 起索引单独放 `<工作区>/.dsh-stm32/workspace.conf`，工程根的
+ * 从 S128 起索引单独放 `<工作区>/.dsh-firmware/workspace.conf`（旧目录 `.dsh-stm32` 兼容），工程根的
  * `dsh-stm32.conf` 只写工程描述。旧位置仍可读，由 `planLayoutFix()` 迁移。
  */
-export const WORKSPACE_CONF_REL = ".dsh-stm32/workspace.conf";
+export const WORKSPACE_CONF_REL = STATE_DIR + "/workspace.conf";
+/** 旧目录的工作区索引。 */
+export const LEGACY_WORKSPACE_CONF_REL = LEGACY_STATE_DIR + "/workspace.conf";
 
 /** 解析后的一对：单值键与可重复键。 */
 export interface ConfDocument {
@@ -54,7 +59,7 @@ export interface ProjectMarker {
 /** 读工程清单；不存在、JSON 损坏、不是本项目类型都返回 null。 */
 export function readProjectMarker(projectDir: string): ProjectMarker | null {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(resolve(projectDir), PROJECT_MARKER_REL), "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(statePath(resolve(projectDir), "project.json"), "utf8"));
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const value = parsed as Record<string, unknown>;
     if (value.schema !== PROJECT_MARKER_SCHEMA || value.kind !== PROJECT_MARKER_KIND) return null;
@@ -76,15 +81,15 @@ export function ensureProjectMarker(projectDir: string, name = ""): boolean {
   try {
     if (!statSync(dir).isDirectory()) return false;
     if (readProjectMarker(dir) !== null) return true;
-    const stateDir = join(dir, ".dsh-stm32");
-    mkdirSync(stateDir, { recursive: true });
+    const newStateDir = join(dir, STATE_DIR);
+    mkdirSync(newStateDir, { recursive: true });
     const marker: ProjectMarker = {
       schema: 1,
       kind: PROJECT_MARKER_KIND,
       name: name.trim() === "" ? basename(dir) : name.trim(),
       createdAt: new Date().toISOString(),
     };
-    const target = join(dir, PROJECT_MARKER_REL);
+    const target = join(newStateDir, "project.json");
     const temp = target + "." + String(process.pid) + ".tmp";
     writeFileSync(temp, JSON.stringify(marker, null, 2) + "\n", "utf8");
     renameSync(temp, target);
@@ -156,10 +161,14 @@ function resolveWorkspaceRoot(workspaceRoot: string): string {
 /** 读工作区索引：`project=` 每行一个，可写目录名或相对路径。 */
 export function readWorkspaceIndex(workspaceRoot: string): WorkspaceIndex {
   const root = resolveWorkspaceRoot(workspaceRoot);
-  const confPath = join(root, WORKSPACE_CONF_REL);
-  const legacyPath = join(root, CONF_FILE_NAME);
-  // 新位置优先；没有就退回旧位置（工程根的 dsh-stm32.conf）。
-  const doc = readConf(existsSync(confPath) ? confPath : legacyPath);
+  const primaryPath = join(root, WORKSPACE_CONF_REL);
+  const legacyIndexPath = join(root, LEGACY_WORKSPACE_CONF_REL);
+  const legacyRootPath = join(root, CONF_FILE_NAME);
+  // 新位置优先；没有就退回旧目录，再退回工程根的 dsh-stm32.conf。
+  const confPath = existsSync(primaryPath)
+    ? primaryPath
+    : existsSync(legacyIndexPath) ? legacyIndexPath : existsSync(legacyRootPath) ? legacyRootPath : primaryPath;
+  const doc = readConf(confPath);
   const names = doc.multi.get("project") ?? [];
   const seen = new Set<string>();
   const projects: WorkspaceProject[] = [];
@@ -169,8 +178,8 @@ export function readWorkspaceIndex(workspaceRoot: string): WorkspaceIndex {
     seen.add(dir);
     projects.push({ name: basename(dir), dir, exists: existsSync(dir) });
   }
-  // exists 表示「索引存在」，新旧两个位置都算；confPath 仍是新位置，写入只写它。
-  return { workspaceRoot: root, confPath, exists: existsSync(confPath) || existsSync(legacyPath), projects };
+  // exists 表示「索引存在」，新旧位置都算；confPath 指向实际读到的那一份，写入另用新位置。
+  return { workspaceRoot: root, confPath, exists: existsSync(confPath), projects };
 }
 
 /** 把工程登记进工作区索引；已存在则不重复写，返回是否真的追加了。 */
@@ -191,8 +200,9 @@ export function registerWorkspaceProject(workspaceRoot: string, projectDir: stri
   ].join("\n");
   const body = index.exists ? readFileSync(index.confPath, "utf8").replace(/\s*$/u, "\n") : header + "\n";
   try {
-    mkdirSync(join(root, ".dsh-stm32"), { recursive: true });
-    writeFileSync(index.confPath, body + "project=" + relative + "\n", "utf8");
+    mkdirSync(join(root, STATE_DIR), { recursive: true });
+    // 新建或从旧索引续写后都落到新目录；旧索引原样保留，读取时自动兼容。
+    writeFileSync(join(root, WORKSPACE_CONF_REL), body + "project=" + relative + "\n", "utf8");
     return true;
   } catch {
     return false;
@@ -268,7 +278,7 @@ export function writeProjectConf(
     const marker = readProjectMarker(dir);
     const desired = name.trim() === "" ? basename(dir) : name.trim();
     if (marker !== null && marker.name !== desired) {
-      writeFileSync(join(dir, PROJECT_MARKER_REL), JSON.stringify({ ...marker, name: desired }, null, 2) + "\n", "utf8");
+      writeFileSync(statePath(dir, "project.json"), JSON.stringify({ ...marker, name: desired }, null, 2) + "\n", "utf8");
     }
     return true;
   } catch {
@@ -277,7 +287,7 @@ export function writeProjectConf(
 }
 
 /**
- * 扫描工作区里的工程：只看插件写入的 `.dsh-stm32/project.json`。
+ * 扫描工作区里的工程：只看插件写入的工程清单（新 `.dsh-firmware`，旧 `.dsh-stm32` 兼容）。
  *
  * HAL、寄存器库、KiCad 或未来其他芯片工程都按同一身份发现；`.ioc`、CMakeLists.txt、
  * `.kicad_pro` 等厂商文件只供各功能层解析布局，不再作为“是不是工程”的判据。
@@ -292,7 +302,7 @@ export function scanWorkspaceProjects(workspaceRoot: string, maxDepth = 2): Work
   };
 
   /** 往下扫时跳过的目录：构建产物、工具链源码、插件自有数据。 */
-  const skip = new Set(["build", "drivers", "node_modules", ".dsh-stm32", "cmake", "gerber", "bom", "core"]);
+  const skip = new Set(["build", "drivers", "node_modules", ".dsh-stm32", ".dsh-firmware", "cmake", "gerber", "bom", "core"]);
 
   // 工作区根自己就是工程时只列它一个：再往下扫必然扫到工程内部构件（S84 的教训）。
   if (isProjectDir(root)) return [{ name: readProjectMarker(root)?.name ?? basename(root), dir: root, exists: true }];

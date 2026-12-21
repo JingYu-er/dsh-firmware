@@ -4,7 +4,8 @@
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { statePath } from "../state-dirs.js";
 
 export const PROJECT_DASHBOARD_VERSION = 1;
 export const PROJECT_DASHBOARD_MAX_BYTES = 2 * 1024 * 1024;
@@ -45,7 +46,7 @@ function normalizeDashboard(raw: unknown): { dashboard: Record<string, unknown> 
 }
 
 export function projectDashboardPath(projectDir: string): string {
-  return join(projectDir, ".dsh-stm32", "dashboard.json");
+  return statePath(projectDir, "dashboard.json");
 }
 
 export function readProjectDashboard(projectDir: string): { exists: boolean; document: Record<string, unknown> | null; error: string; path: string } {
@@ -85,8 +86,8 @@ export function writeProjectDashboard(projectDir: string, rawDashboard: unknown)
   if (Buffer.byteLength(text, "utf8") > PROJECT_DASHBOARD_MAX_BYTES) {
     return { ok: false, error: "仪表盘文件超过 " + String(PROJECT_DASHBOARD_MAX_BYTES) + " 字节上限" };
   }
-  const dir = join(projectDir, ".dsh-stm32");
   const path = projectDashboardPath(projectDir);
+  const dir = dirname(path);
   const temp = path + ".tmp-" + String(process.pid) + "-" + String(Date.now());
   try {
     mkdirSync(dir, { recursive: true });

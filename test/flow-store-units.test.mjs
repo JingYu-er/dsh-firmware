@@ -96,7 +96,7 @@ test("F3：工程文件读写、原子替换与 .bak 备份", () => {
   const dir = makeProject();
   try {
     const path = projectFlowPath(dir);
-    assert.equal(path, join(dir, ".dsh-stm32", "flow.json"));
+    assert.equal(path, join(dir, ".dsh-firmware", "flow.json"));
     const first = writeProjectFlow(dir, { nodes: [{ id: "n1", type: "constant", x: 1, y: 2, config: { value: 3 }, width: 320, height: 180 }], edges: [] });
     assert.equal(first.ok, true);
     assert.equal(existsSync(path), true);
@@ -112,7 +112,7 @@ test("F3：工程文件读写、原子替换与 .bak 备份", () => {
     assert.equal(existsSync(path + ".bak"), true);
     assert.match(readFileSync(path + ".bak", "utf8"), /n1/);
     assert.match(readFileSync(path, "utf8"), /n2/);
-    assert.equal(readdirSync(join(dir, ".dsh-stm32")).filter((name) => name.indexOf(".tmp-") >= 0).length, 0);
+    assert.equal(readdirSync(join(dir, ".dsh-firmware")).filter((name) => name.indexOf(".tmp-") >= 0).length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -124,8 +124,8 @@ test("F4：读取旧版 v1 工程文件返回迁移标记；无文件返回 exis
     const empty = readProjectFlow(dir);
     assert.equal(empty.exists, false);
     const path = projectFlowPath(dir);
-    mkdirSync(join(dir, ".dsh-stm32"), { recursive: true });
-    writeFileSync(join(dir, ".dsh-stm32", "flow.json"), JSON.stringify({
+    mkdirSync(join(dir, ".dsh-firmware"), { recursive: true });
+    writeFileSync(join(dir, ".dsh-firmware", "flow.json"), JSON.stringify({
       version: 1,
       nodes: [{ id: "n1", type: "variable", x: 0, y: 0 }],
       edges: [],

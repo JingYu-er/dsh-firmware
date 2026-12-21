@@ -84,7 +84,7 @@ test("cacheKeyFor：.ioc / CubeMX 指纹 / 布局任一变化都换键", () => {
 test("writeCache / readCache：往返一致；坏 JSON 与版本不符都当没有缓存", () => {
   const dir = tmp();
   try {
-    const stateDir = join(dir, ".dsh-stm32");
+    const stateDir = join(dir, ".dsh-firmware");
     const entry = {
       version: CACHE_VERSION,
       key: "k1",

@@ -21,6 +21,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { envText as envValue, homeDir, toPosixPath as toPosix } from "./user-paths.js";
+import { statePath } from "../state-dirs.js";
 
 export const SERIAL_CONFIG_VERSION = 1;
 
@@ -272,7 +273,7 @@ let cache: CacheEntry | null = null;
 export function serialConfigPath(env: Record<string, string | undefined> = process.env): string {
   const override = envValue(env, "DSH_STM32_SERIAL_CONFIG");
   if (override !== "") return isAbsolute(override) ? toPosix(override) : toPosix(homeDir(env) + "/" + override);
-  return toPosix(homeDir(env)) + "/.dsh-stm32/serial.json";
+  return toPosix(statePath(homeDir(env), "serial.json"));
 }
 
 /** 与 config.json 共用的总开关：关掉时所有读都当「没有配置」。 */

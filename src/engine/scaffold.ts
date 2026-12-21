@@ -38,6 +38,7 @@ import { describeDroppedPlaceholder, detectVscodeFill, fillVscodeTemplate } from
 import { bundledAssetsRoot, readLocalManifest } from "./assets.js";
 import { usesLegacyAssetOverride } from "./data-assets.js";
 import { bundledOpenocdConfig, familyProfileOf } from "../data/family.js";
+import { statePath } from "../state-dirs.js";
 
 export const DEFAULT_FIRMWARE_PACKAGE = "STM32Cube_FW_F1_V1.8.7";
 
@@ -49,7 +50,7 @@ export const SCAFFOLD_PROJECT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
  * 工程内的状态目录名。这里自己写一份常量而不是 import generate.ts 的 STATE_DIR：
  * 两个引擎互不依赖（避免 generate → scaffold 的循环），改名时以 ioc-plan / code-patch 的约定为准。
  */
-const STATE_DIR = ".dsh-stm32";
+const STATE_DIR = ".dsh-firmware";
 
 export interface ScaffoldRequest {
   targetDir: string;
@@ -370,7 +371,7 @@ function backupStamp(tag: string): string {
 export function backupBeforeOverwrite(targetDir: string, relatives: string[], tag: string): OverwriteBackup {
   const existing = relatives.filter((rel) => fs.existsSync(path.join(targetDir, rel)));
   if (existing.length === 0) return { dir: "", files: [] };
-  const root = path.join(targetDir, STATE_DIR, "backups");
+  const root = statePath(targetDir, "backups");
   let dir = path.join(root, backupStamp(tag));
   // 同一秒内连续两次覆盖要各留一份：撞名就加序号，绝不覆盖上一次的备份。
   for (let extra = 2; fs.existsSync(dir); extra += 1) dir = path.join(root, backupStamp(tag) + "-" + String(extra));

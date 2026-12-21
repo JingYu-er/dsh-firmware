@@ -109,7 +109,7 @@ const pathSchema: JsonSchema = {
 
 const configSchema: JsonSchema = {
   type: "object",
-  description: "工具链配置（~/.dsh-stm32/config.json）的写入结果",
+  description: "工具链配置（~/.dsh-firmware/config.json）的写入结果",
   additionalProperties: false,
   properties: {
     path: { type: "string" },

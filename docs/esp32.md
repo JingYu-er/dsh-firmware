@@ -61,7 +61,7 @@ ESP-IDF 的工具链（GCC、GDB、OpenOCD、esptool、CMake、Ninja、Python �
 ```
 
 ESP32 派生缓存默认在 `%USERPROFILE%\.dsh-firmware\esp32`，可用 `DSH_ESP32_HOME` 覆盖。
-它不写入或清理 STM32 的 `.dsh-stm32` / `~/.dsh-stm32` 数据。
+它不写入或清理 STM32 的 `.dsh-firmware` / `~/.dsh-firmware` 数据。
 
 ## Target 官方事实与一致性（未发布改动）
 

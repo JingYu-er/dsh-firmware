@@ -27,7 +27,7 @@ export function registerLayoutTools(ctx: DshContext): void {
   ctx.tools.register({
     name: LAYOUT_FIX_TOOL,
     description:
-      "检查并把工程结构与配置文件归位：工作区索引应在 <工作区>/.dsh-stm32/workspace.conf，" +
+      "检查并把工程结构与配置文件归位：工作区索引应在 <工作区>/.dsh-firmware/workspace.conf，" +
       "工程描述应在工程根的 dsh-stm32.conf（ioc/build 相对工程根）。默认只报计划，apply=true 才改文件，" +
       "改动前备份成 .bak。",
     parameters: {

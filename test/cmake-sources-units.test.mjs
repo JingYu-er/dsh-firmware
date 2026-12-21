@@ -299,7 +299,7 @@ test("stm32_generate 跳过 CubeMX（缓存命中）时也会把源清单对齐�
     const key = cacheKeyFor(iocText, join(fakeRoot, "jre/bin/java.exe"), join(fakeRoot, "STM32CubeMX.exe"), "coupled");
     const entry = entryFromFiles(key.key, key.iocSha256, key.cubeMxStamp, "coupled", dir, ["Core/Src/main.c"]);
     assert.ok(entry !== null);
-    writeCache(join(dir, ".dsh-stm32"), entry);
+    writeCache(join(dir, ".dsh-firmware"), entry);
     const before = readCmake(dir);
     assert.ok(!before.includes("stm32f1xx_hal_uart.c"));
     const neverSpawn = {

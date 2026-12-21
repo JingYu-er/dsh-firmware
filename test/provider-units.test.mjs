@@ -104,13 +104,13 @@ test("工程探测只认同可复核的 STM32 文件事实，不按泛指 CMake 
   for (const dir of [iocDir, confDir, markerDir, genericDir]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(iocDir, "demo.ioc"), "Mcu.CPN=STM32F103C8Tx\n");
   writeFileSync(join(confDir, "dsh-stm32.conf"), "mcu=STM32F103C8T6\n");
-  mkdirSync(join(markerDir, ".dsh-stm32"), { recursive: true });
-  writeFileSync(join(markerDir, ".dsh-stm32", "project.json"), JSON.stringify({ schema: 1, kind: "dsh-stm32.project", name: "demo", createdAt: "2026-12-19T00:00:00.000Z" }));
+  mkdirSync(join(markerDir, ".dsh-firmware"), { recursive: true });
+  writeFileSync(join(markerDir, ".dsh-firmware", "project.json"), JSON.stringify({ schema: 1, kind: "dsh-stm32.project", name: "demo", createdAt: "2026-12-19T00:00:00.000Z" }));
   writeFileSync(join(genericDir, "CMakeLists.txt"), "project(demo)\n");
 
   assert.deepEqual(await detectStm32Project(iocDir), { providerId: "stm32", confidence: 0.9, evidence: ["demo.ioc"] });
   assert.deepEqual(await detectStm32Project(confDir), { providerId: "stm32", confidence: 1, evidence: ["dsh-stm32.conf"] });
-  assert.deepEqual(await detectStm32Project(markerDir), { providerId: "stm32", confidence: 1, evidence: [".dsh-stm32/project.json"] });
+  assert.deepEqual(await detectStm32Project(markerDir), { providerId: "stm32", confidence: 1, evidence: [".dsh-firmware/project.json"] });
   assert.equal(await detectStm32Project(genericDir), null);
   assert.equal(await detectStm32Project(join(base, "missing")), null);
   const aborted = new AbortController();

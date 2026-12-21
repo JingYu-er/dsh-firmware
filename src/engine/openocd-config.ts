@@ -9,6 +9,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { statePath } from "../state-dirs.js";
 
 /** 探针接口覆盖后的工程配置。 */
 export interface PreparedOpenOcdConfig {
@@ -78,7 +79,7 @@ export function prepareProjectOpenOcdConfig(
     const original = readFileSync(configPath, "utf8");
     const rewritten = rewriteOpenOcdInterface(original, interfaceName, adapterSerial);
     if (!rewritten.rewritten) return { path: configPath, note: "", interfaceConfig: "" };
-    const tmpDir = join(projectDir, ".dsh-stm32", "tmp");
+    const tmpDir = statePath(projectDir, "tmp");
     mkdirSync(tmpDir, { recursive: true });
     const safeName = interfaceName.replace(/\.cfg$/iu, "").replace(/[^a-zA-Z0-9_.-]/gu, "_");
     const runtimePath = join(tmpDir, "openocd." + safeName + ".cfg");

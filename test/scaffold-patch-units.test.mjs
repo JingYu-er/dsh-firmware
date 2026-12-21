@@ -353,7 +353,7 @@ test("A1 覆盖备份：register 路线 overwrite=true 时，被覆盖的旧文�
   const report = await createRegisterProject({ targetDir, projectName: "blink", mcu: "STM32F103C8T6", overwrite: true, env, download: false });
   assert.equal(report.ok, true, report.message);
 
-  const backupsDir = path.join(targetDir, ".dsh-stm32", "backups");
+  const backupsDir = path.join(targetDir, ".dsh-firmware", "backups");
   const stamps = fs.readdirSync(backupsDir);
   assert.equal(stamps.length, 1, "只该有一次备份目录");
   const backupDir = path.join(backupsDir, stamps[0]);
@@ -435,7 +435,7 @@ test("A1 .ioc 保护：hal 路线遇到已有同名 .ioc 时直接拒绝，一�
   assert.match(report.message, /stm32_ioc_apply/u);
   assert.match(report.message, /先自行备份或删除/u);
   assert.equal(fs.readFileSync(iocPath, "utf8"), IOC_SERIAL_WIRE);
-  assert.ok(!fs.existsSync(path.join(targetDir, ".dsh-stm32")), "拒绝时不该留下备份目录或半成品");
+  assert.ok(!fs.existsSync(path.join(targetDir, ".dsh-firmware")), "拒绝时不该留下备份目录或半成品");
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -446,8 +446,8 @@ test("A5 备份失败：一个字都不写、旧文件不变、报告里带路�
   const oldMain = "/* 旧 main */\n";
   fs.mkdirSync(path.join(targetDir, "Core/Src"), { recursive: true });
   fs.writeFileSync(path.join(targetDir, "Core/Src/main.c"), oldMain);
-  // 把 .dsh-stm32 做成普通文件：备份目录 mkdir 必然 ENOTDIR，等价于"备份做不了"
-  fs.writeFileSync(path.join(targetDir, ".dsh-stm32"), "not a dir");
+  // 把 .dsh-firmware 做成普通文件：备份目录 mkdir 必然 ENOTDIR，等价于"备份做不了"
+  fs.writeFileSync(path.join(targetDir, ".dsh-firmware"), "not a dir");
 
   const report = await createRegisterProject({ targetDir, projectName: "blink", overwrite: true, env, download: false });
   assert.equal(report.ok, false);
@@ -549,7 +549,7 @@ test("B17 fs-longpath：复制失败的中文说明同时给出两侧路径与 2
 test("A18：回滚报告 appliedChanges 记 0 且 rolledBack=true（不再拿 1 冒充改了一处）", async () => {
   const dir = tempDir("a18");
   fs.writeFileSync(path.join(dir, "demo.ioc"), "Mcu.CPN=STM32F103C8T6\n");
-  const backupDir = path.join(dir, ".dsh-stm32", "backups", "20260101-000000-auto");
+  const backupDir = path.join(dir, ".dsh-firmware", "backups", "20260101-000000-auto");
   fs.mkdirSync(backupDir, { recursive: true });
   fs.writeFileSync(path.join(backupDir, "demo.ioc"), "Mcu.CPN=STM32F103C8T6\nMcu.Restored=1\n");
 

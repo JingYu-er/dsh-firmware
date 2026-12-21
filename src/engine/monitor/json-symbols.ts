@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { MonitorScalarKind, MonitorSymbol, MonitorSymbolImage, MonitorSymbolProvider } from "./types.js";
+import { statePath } from "../../state-dirs.js";
 
 const SCALAR_KINDS: MonitorScalarKind[] = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f32", "f64", "bool"];
 
@@ -91,9 +92,9 @@ export const jsonSymbolsProvider: MonitorSymbolProvider = {
   id: "json-symbols",
   label: "JSON / map 符号表",
   async locate(projectDir: string): Promise<string | null> {
-    const json = join(projectDir, ".dsh-stm32", "monitor-symbols.json");
+    const json = statePath(projectDir, "monitor-symbols.json");
     if (existsSync(json)) return json;
-    const map = join(projectDir, ".dsh-stm32", "monitor-symbols.map");
+    const map = statePath(projectDir, "monitor-symbols.map");
     if (existsSync(map)) return map;
     return null;
   },
@@ -113,4 +114,3 @@ export const jsonSymbolsProvider: MonitorSymbolProvider = {
     return { ...base, pointerSize: parsed.pointerSize, endian: parsed.endian, symbols: parsed.symbols };
   },
 };
-

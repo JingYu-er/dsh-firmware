@@ -238,7 +238,7 @@ test("assetsFamilyIocText：资源包里有这个族的 .ioc 模板才返回文�
 });
 
 test("族画像的 HAL 能力：21 个单核族放行，双核/MPU/范围外的族仍拒绝", () => {
-  // 每一条都在 demo/.dsh-stm32/accept-*.log 里跑过 create→generate→build（0 warning）：
+  // 每一条都在 demo/.dsh-firmware/accept-*.log 里跑过 create→generate→build（0 warning）：
   // L5/H5/L4+/U3/U5/WBA/WL 是这一次补上的七族，此前只有 14 族。
   for (const family of ["STM32C0", "STM32F0", "STM32F1", "STM32F2", "STM32F3", "STM32F4", "STM32F7", "STM32G0", "STM32G4", "STM32H5", "STM32H7", "STM32L0", "STM32L1", "STM32L4", "STM32L4+", "STM32L5", "STM32U0", "STM32U3", "STM32U5", "STM32WBA", "STM32WL"]) {
     assert.equal(familyProfileOf(family).capabilities.halScaffold, true, family + " 应支持 HAL 建工程");

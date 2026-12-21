@@ -430,9 +430,9 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
   fs.writeFileSync(path.join(dir, "alpha", "alpha.ioc"), "Mcu.Name=STM32F103C8T6\n", "utf8");
   fs.mkdirSync(path.join(dir, "vendor-only"), { recursive: true });
   fs.writeFileSync(path.join(dir, "vendor-only", "other.ioc"), "Mcu.Name=STM32F103C8T6\n", "utf8");
-  fs.mkdirSync(path.join(dir, ".dsh-stm32"), { recursive: true });
+  fs.mkdirSync(path.join(dir, ".dsh-firmware"), { recursive: true });
   fs.writeFileSync(
-    path.join(dir, ".dsh-stm32", "workspace.conf"),
+    path.join(dir, ".dsh-firmware", "workspace.conf"),
     "version=1\nproject=alpha\nproject=./alpha\n",
     "utf8",
   );
@@ -448,7 +448,7 @@ test("GET /projects 同一个工程只列一次，索引里的相对路径与扫
   const dirs = res.body.projects.entries.map((item) => item.dir.toLowerCase().replace(/\\/gu, "/"));
   assert.equal(dirs.filter((item) => item.endsWith("/alpha")).length, 1, "同一个工程只出现一次");
   assert.equal(dirs.some((item) => item.endsWith("/vendor-only")), false, "仅凭 .ioc 的目录不进入工程选择器");
-  assert.equal(fs.existsSync(path.join(dir, "alpha", ".dsh-stm32", "project.json")), true, "旧索引登记的工程补写插件清单");
+  assert.equal(fs.existsSync(path.join(dir, "alpha", ".dsh-firmware", "project.json")), true, "旧索引登记的工程补写插件清单");
 });
 
 
@@ -670,8 +670,8 @@ test("POST /files/op reveal：右键定位文件/文件夹/工程根，拒绝越
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-web-reveal-"));
   fs.mkdirSync(path.join(dir, "Core", "Src"), { recursive: true });
   fs.writeFileSync(path.join(dir, "Core", "Src", "main.c"), "int main(void) { return 0; }\n", "utf8");
-  fs.mkdirSync(path.join(dir, ".dsh-stm32"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".dsh-stm32", "secret.txt"), "x", "utf8");
+  fs.mkdirSync(path.join(dir, ".dsh-firmware"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".dsh-firmware", "secret.txt"), "x", "utf8");
 
   const fileTarget = resolveProjectReveal(dir, "Core/Src/main.c");
   assert.equal(fileTarget.ok, true);
@@ -692,7 +692,7 @@ test("POST /files/op reveal：右键定位文件/文件夹/工程根，拒绝越
     assert.equal(rootTarget.reveal.path, "");
   }
   assert.equal(resolveProjectReveal(dir, "../outside.c").ok, false, "拒绝越界");
-  assert.equal(resolveProjectReveal(dir, ".dsh-stm32/secret.txt").ok, false, "拒绝隐藏目录");
+  assert.equal(resolveProjectReveal(dir, ".dsh-firmware/secret.txt").ok, false, "拒绝隐藏目录");
 
   const winFile = explorerInvocation("C:\\demo\\Core\\Src\\main.c", "file", "win32");
   assert.deepEqual(winFile, { command: "explorer.exe", args: ["/select,", "C:\\demo\\Core\\Src\\main.c"] });

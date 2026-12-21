@@ -63,7 +63,7 @@ export const log = (...parts) => console.log("[" + new Date().toISOString().slic
 export function freshCopy(source, target) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
-  const skip = [join(source, "build"), join(source, ".dsh-stm32")];
+  const skip = [join(source, "build"), join(source, ".dsh-stm32"), join(source, ".dsh-firmware")];
   cpSync(source, target, {
     recursive: true,
     filter: (src) => !src.includes(".e2e") && !skip.includes(src),
@@ -78,7 +78,7 @@ export function countFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === ".dsh-stm32") continue;
+      if (entry.name === ".dsh-stm32" || entry.name === ".dsh-firmware") continue;
       total += countFiles(full);
     } else if (statSync(full).isFile()) total += 1;
   }

@@ -35,7 +35,7 @@ test("C1：flow-store revision 标识每次保存并拒绝过期写入", () => {
   const second = writeProjectFlow(dir, { nodes: [], edges: [] }, { expectedRevision: loaded.revision });
   assert.equal(second.ok, true);
   assert.notEqual(second.revision, loaded.revision);
-  assert.ok(readFileSync(join(dir, ".dsh-stm32", "flow.json"), "utf8").includes(`"version": ${PROJECT_FLOW_VERSION}`));
+  assert.ok(readFileSync(join(dir, ".dsh-firmware", "flow.json"), "utf8").includes(`"version": ${PROJECT_FLOW_VERSION}`));
 });
 
 test("C2：变量、曲线、监视表、状态灯一次声明成图，自动组变量组并分层排版", async () => {
@@ -143,12 +143,12 @@ test("C5：stm32_canvas 已注册；get 空画布、apply、dryRun、revision �
   assert.match(first.revision, /^[a-f0-9]{64}$/);
   assert.equal(first.canvas.nodeCount, 2);
   assert.equal(first.canvas.edgeCount, 1);
-  const fileText = readFileSync(join(dir, ".dsh-stm32", "flow.json"), "utf8");
+  const fileText = readFileSync(join(dir, ".dsh-firmware", "flow.json"), "utf8");
 
   const stale = await run({ action: "apply", expectedRevision: "", nodes: [{ key: "d", type: "display" }] });
   assert.equal(stale.ok, false);
   assert.equal(stale.conflict, true);
-  assert.equal(readFileSync(join(dir, ".dsh-stm32", "flow.json"), "utf8"), fileText, "冲突不写盘");
+  assert.equal(readFileSync(join(dir, ".dsh-firmware", "flow.json"), "utf8"), fileText, "冲突不写盘");
 
   const inspect = await run({ action: "get" });
   assert.equal(inspect.revision, first.revision);

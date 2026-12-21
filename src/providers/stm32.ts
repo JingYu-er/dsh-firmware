@@ -7,8 +7,9 @@
  */
 
 import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { readProjectMarker } from "../engine/project-conf.js";
+import { statePath } from "../state-dirs.js";
 import type { DshContext } from "../types.js";
 import { registerAssets } from "../tools/assets.js";
 import { registerBuild } from "../tools/build.js";
@@ -55,7 +56,7 @@ export async function detectStm32Project(projectDir: string, options: { readonly
   let confidence = 0;
 
   if (readProjectMarker(dir) !== null) {
-    evidence.push(".dsh-stm32/project.json");
+    evidence.push(relative(dir, statePath(dir, "project.json")).replace(/\\/gu, "/"));
     confidence = 1;
   }
   if (existsSync(join(dir, "dsh-stm32.conf"))) {

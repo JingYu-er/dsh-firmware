@@ -34,9 +34,10 @@ import { listGeneratedFiles, mapGeneratedPath } from "./layout.js";
 import { canMergeUserCode, mergeUserCode } from "./usercode-merge.js";
 import { runStreaming } from "./subprocess-runner.js";
 import { readTextFile } from "./text-file.js";
+import { STATE_DIR, statePath } from "../state-dirs.js";
 
 /** 工程内保存插件自身状态（锁、备份、临时脚本）的目录。 */
-export const STATE_DIR = ".dsh-stm32";
+export { STATE_DIR };
 
 export interface GenerateRequest {
   /** 工程根目录（含 .ioc 与 CMakeLists.txt 的那一层）。 */
@@ -213,7 +214,7 @@ export function isProcessAlive(pid: number): boolean {
 }
 
 export function acquireLock(projectDir: string, purpose: string): { release: () => void; note?: string } | { error: string } {
-  const dir = join(projectDir, STATE_DIR);
+  const dir = statePath(projectDir);
   mkdirSync(dir, { recursive: true });
   const lockPath = join(dir, "lock.json");
   let staleNote: string | undefined;
@@ -561,7 +562,7 @@ export async function runGenerate(
     extraDirs: firmwareExtraDirs(process.env),
   });
   const cacheKey = cacheKeyFor(iocText, launch.java, launch.jar, layout);
-  const stateDir = join(projectDir, STATE_DIR);
+  const stateDir = statePath(projectDir);
   const enteredAt = Date.now();
   const progress = request.onProgress ?? ((): void => undefined);
   let skipMiss = "";
@@ -605,7 +606,7 @@ export async function runGenerate(
         notes: [
           "想强制重新生成就传 skipIfUnchanged=false（会再跑一次 CubeMX，3–4 分钟）。",
           "生成缓存只认 .ioc / CubeMX 版本 / 布局：换了固件包内容（例如重下同一个包）也要传 skipIfUnchanged=false。",
-          "缓存文件：.dsh-stm32/" + "generate-cache.json" + "；删除该文件等效于强制重新生成。",
+          "缓存文件：.dsh-firmware/" + "generate-cache.json" + "；删除该文件等效于强制重新生成。",
           describeRefresh(cmake),
           ...cmake.notes,
         ],
@@ -661,13 +662,13 @@ export async function runGenerate(
     layout,
     firmware.dir,
   );
-  // A5：工程盘只读 / .dsh-stm32 被删除 / 权限不足时，此处以前会抛出未捕获异常导致工具失败。
+  // A5：工程盘只读 / .dsh-firmware 被删除 / 权限不足时，此处以前会抛出未捕获异常导致工具失败。
   try {
     mkdirSync(tmpDir, { recursive: true });
     writeFileSync(scriptPath, script, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return fail(request, "写不了 CubeMX 脚本（" + scriptPath + "）：" + message + "；工程目录可能只读，或 .dsh-stm32 被占用。");
+    return fail(request, "写不了 CubeMX 脚本（" + scriptPath + "）：" + message + "；工程目录可能只读，或 .dsh-firmware 被占用。");
   }
   // B18：脚本里是绝对路径，CubeMX 是 Java，按平台默认字符集读脚本（中文 Windows = GBK）。
   // 路径含中文时脚本会乱码，这里逼 JVM 用 UTF-8 读文件。

@@ -1,6 +1,6 @@
 // 生成 src/data/firmware-pins.ts：把固件包要用到的每个归档与内核头钉到 sha256。
 // 用法：node scripts/firmware/pin-firmware.mjs [--cache]
-// --cache 复用本机 ../.dsh-stm32/firmware-pins-cache.json（断网重跑时省流量）；默认全部重下。
+// --cache 复用本机 ../.dsh-firmware/firmware-pins-cache.json（断网重跑时省流量）；默认全部重下。
 // 只在维护时跑（需要联网）；运行时不联网取哈希，只校验下载内容。
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { FIRMWARE_FAMILIES } from "../../lib/data/firmware-packages.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OUT = join(ROOT, "src", "data", "firmware-pins.ts");
-const CACHE = join(ROOT, "..", ".dsh-stm32", "firmware-pins-cache.json");
+const CACHE = join(ROOT, "..", ".dsh-firmware", "firmware-pins-cache.json");
 const CONCURRENCY = 6;
 const USE_CACHE = process.argv.includes("--cache");
 const MAX_ATTEMPTS = 4;
@@ -18,7 +18,7 @@ const MAX_ATTEMPTS = 4;
 // 只在本机重跑时省流量：--cache 明确要求才读，默认永远重新下载（上游一变就该发现）。
 const cache = USE_CACHE && existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : {};
 function saveCache() {
-  mkdirSync(join(ROOT, "..", ".dsh-stm32"), { recursive: true });
+  mkdirSync(join(ROOT, "..", ".dsh-firmware"), { recursive: true });
   const tmp = CACHE + ".tmp";
   writeFileSync(tmp, JSON.stringify(cache, null, 2), "utf8");
   renameSync(tmp, CACHE);

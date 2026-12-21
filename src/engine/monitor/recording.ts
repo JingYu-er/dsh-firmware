@@ -6,6 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { MonitorSample, MonitorSymbol } from "./types.js";
+import { statePath } from "../../state-dirs.js";
 
 export const MONITOR_RECORDING_VERSION = 1;
 export const MONITOR_RECORDING_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -72,7 +73,7 @@ interface MonitorRecorderOptions {
 }
 
 export function monitorRecordingDir(projectDir: string): string {
-  return join(projectDir, ".dsh-stm32", "monitor-recordings");
+  return statePath(projectDir, "monitor-recordings");
 }
 
 function recordingName(now: number, index: number): string {

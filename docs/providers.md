@@ -35,7 +35,7 @@ console.log(await registry.detectProject("D:/path/to/project"));
 - `id: "stm32"`
 - `vendor: "STMicroelectronics"`
 - 工程识别证据：
-  - `.dsh-stm32/project.json` 为合法插件工程清单，`confidence: 1`
+  - `.dsh-firmware/project.json` 为合法插件工程清单，`confidence: 1`
   - `dsh-stm32.conf` 存在，`confidence: 1`
   - 根目录存在 `.ioc` 文件，`confidence: 0.9`
 - 只有 CMake 工程不识别成 STM32；目录不存在、不可读或已取消返回 `null`。

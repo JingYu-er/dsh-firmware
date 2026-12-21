@@ -158,14 +158,14 @@ test("probeSelection 配置：写入手动选择、切换自动、坏文件按�
   assert.equal(readProbeSelection(project, env).key, "");
 });
 
-test("probeSelection 配置：按工程隔离，写入工程自己的 .dsh-stm32 目录", () => {
+test("probeSelection 配置：按工程隔离，写入工程自己的 .dsh-firmware 目录", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "probe-sel-proj-"));
   const projectA = path.join(dir, "project-a");
   const projectB = path.join(dir, "project-b");
   const env = {};
   const written = writeProbeSelection({ key: "st-link:AAA", label: "A" }, projectA, env);
   assert.equal(written.ok, true, written.error);
-  assert.equal(written.path, path.join(projectA, ".dsh-stm32", "probe-selection.json").replace(/\\/gu, "/"));
+  assert.equal(written.path, path.join(projectA, ".dsh-firmware", "probe-selection.json").replace(/\\/gu, "/"));
   assert.equal(readProbeSelection(projectA, env).key, "st-link:AAA");
   assert.equal(readProbeSelection(projectB, env).key, "");
   const missing = writeProbeSelection({ key: "st-link:AAA", label: "A" }, "", env);
