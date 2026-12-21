@@ -1,5 +1,13 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：ESP32 调试台相对 OpenOCD 配置路径解析（S505）
+
+用户重启后自行点「调试」仍报「开启失败：未启动调试会话：OpenOCD 在监听 GDB 端口前退出：exitCode=1, signal=null」。这次在真实 DSH 桌面窗口（`dsh-app://app`）的调试台读到了实际配置值：`_scratch/esp32-jlink-openocd.cfg`。此前通过 8801 浏览器桥验证时填的是绝对路径，而桥的 localStorage 属于另一个 origin，所以没有复现。文件实际在工作区根 `demo\\_scratch`，工程目录是 `demo\\esp32-demo`；旧 `planEsp32OpenOcd` 只试 `resolve(projectDir, entry)`，未找到就把相对路径原样作为 `-f` 参数传给 OpenOCD。OpenOCD 的工作目录是工程目录，读不到该配置，在监听 GDB 端口前以 exitCode=1 退出。用 `esp32_debug_session start` 配合同一相对路径可稳定复现。
+
+改法：`src/engine/esp32/debug.ts` 新增 `resolveRelativeOpenOcdFile(entry, projectDir)`，绝对路径存在则解析为实际路径；相对路径先从工程目录开始逐级向父目录查找 `isFile`，仍未找到时保留原 entry，`board/esp32s3-builtin.cfg` 等 OpenOCD scripts 相对名称继续交给 OpenOCD 自己解析。`test/esp32-debug-units.test.mjs` 的 OpenOCD 配置测试新增父工作区相对路径用例与工程目录同名配置优先断言。
+
+验证：`npm run build`；目标套件 `esp32-debug-units` 14 pass / 0 fail；编译产物直接调用 planner 验证 `_scratch/esp32-jlink-openocd.cfg` 解析到 `D:/JingYu/Desktop/c8t6_vscode_test/demo/_scratch/esp32-jlink-openocd.cfg`；全量 `npm test` **1699 pass / 0 fail**；`npm run test:size` **2707.2 KB**（上限 3906.3 KB）通过；`npm run test:pack` 通过。当前已经打开的 DSH 宿主仍是旧代码，需重启才会加载本次修复；临时也可把真实配置框改为绝对路径。
+
 ## 2026-12-21：ESP32 构建成功只保留一句提示（S504）
 
 用户截图指出 ESP32 构建结果仍把 target、耗时、工程一致性、产物大小整段铺在调试台，要求直接写「ESP32 构建成功」即可。`BuildCard.run` 此前只对成功的 ESP32 串口烧录做单行收口（`esp32FlashDone` → 「烧录完成」），构建成功仍把服务端完整 `report.message` 放进 `note`。

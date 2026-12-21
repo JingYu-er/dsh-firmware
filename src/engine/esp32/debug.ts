@@ -318,6 +318,19 @@ function openOcdPathForArg(path: string): string {
   return path.replaceAll("\\", "/");
 }
 
+/** 显式相对配置路径先相对工程目录解析，再逐级向工作区父目录查找。 */
+function resolveRelativeOpenOcdFile(entry: string, projectDir: string): string | null {
+  if (isAbsolute(entry)) return isFile(entry) ? resolve(entry) : null;
+  let directory = resolve(projectDir);
+  for (;;) {
+    const candidate = resolve(directory, entry);
+    if (isFile(candidate)) return candidate;
+    const parent = dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
+}
+
 function classifyOpenOcdConfig(input: Esp32OpenOcdConfig | undefined): { files: string[]; rawArgs: string[] } | null {
   const files: string[] = [];
   const rawArgs: string[] = [];
@@ -454,9 +467,8 @@ export function planEsp32OpenOcd(input: Esp32OpenOcdPlanInput): Esp32OpenOcdPlan
     configSource = "explicit-args";
   }
   const resolvedFiles = files.map((entry) => {
-    if (isAbsolute(entry) && isFile(entry)) return openOcdPathForArg(resolve(entry));
-    const fromProject = resolve(input.projectDir, entry);
-    if (isFile(fromProject)) return openOcdPathForArg(fromProject);
+    const local = resolveRelativeOpenOcdFile(entry, input.projectDir);
+    if (local !== null) return openOcdPathForArg(local);
     return openOcdPathForArg(entry);
   });
   const tclPort = input.tclPort === undefined || input.tclPort === null ? null : input.tclPort;

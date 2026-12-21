@@ -139,6 +139,18 @@ test("OpenOCD 配置：显式多文件/args、工程 openocd.cfg 默认、缺失
   ]);
   assert.deepEqual(splitOpenOcdArgString("-c 'adapter speed 10000' -f \"a b.cfg\""), ["-c", "adapter speed 10000", "-f", "a b.cfg"]);
   assert.equal(splitOpenOcdArgString("-c \"unterminated"), null);
+
+  mkdirSync(join(root, "workspace-cfg"), { recursive: true });
+  writeFileSync(join(root, "workspace-cfg", "jlink.cfg"), "# workspace fixture\n");
+  const fromWorkspace = planEsp32OpenOcd({ ...base, openocdConfig: "workspace-cfg/jlink.cfg" });
+  assert.equal(fromWorkspace.ok, true, "显式相对配置位于工程上一级工作区时应找到");
+  assert.match(fromWorkspace.configFiles[0], /workspace-cfg\/jlink\.cfg$/u);
+  assert.ok(fromWorkspace.argv.includes(fromWorkspace.configFiles[0]));
+  writeFileSync(join(project, "local.cfg"), "# project fixture\n");
+  writeFileSync(join(root, "local.cfg"), "# ancestor fixture\n");
+  const localFirst = planEsp32OpenOcd({ ...base, openocdConfig: "local.cfg" });
+  assert.equal(localFirst.ok, true);
+  assert.match(localFirst.configFiles[0], /\/proj\/local\.cfg$/u, "工程目录内的同名配置优先于父目录");
 });
 
 test("OpenOCD 日志端口解析与 GDB 默认端口 3333 起顺延", async () => {
