@@ -2903,6 +2903,13 @@ function ensureDebugStyleTag() {
                 gdbBpsRef.current = [];
                 publishBps();
               }
+              setLocals([]);
+              setArgs([]);
+              setGlobalVars([]);
+              setStaticGroups([]);
+              setStackFrames([]);
+              setRegs({ names: [], values: [] });
+              setSvd((prev) => ({ ...prev, values: {}, reg: "", fields: [] }));
             }
             if (active !== true) setTargetRunning(false);
             const stop = value.stop;
@@ -3270,6 +3277,7 @@ function ensureDebugStyleTag() {
       }, [gdb, projectDir]);
       const [regs, setRegs] = useState({ names: [], values: [] });
       const refreshRegs = React.useCallback(async () => {
+        if (targetRunningRef.current === true) return;
         const result = await gdb(["info registers"]);
         const list = result.ok ? parseRegisterList(result.text) : [];
         setRegs({ names: list.map((item) => item.name), values: list.map((item, index) => ({ number: index, value: item.value })) });
@@ -3421,13 +3429,14 @@ function ensureDebugStyleTag() {
               publishStatus(text);
               publishLocation("", 0);
               setWatchStale(true);
-              setSvd((prev) => ({ ...prev, values: {} }));
             } else {
               setStatus(label + "…");
             }
             if (cmd === "continue" || cmd === "pause" || cmd === "stepOver" || cmd === "stepIn" || cmd === "stepOut") {
               setTargetRunning(true);
               refreshEpochRef.current += 1;
+              setRegs({ names: [], values: [] });
+              setSvd((prev) => ({ ...prev, values: {} }));
               if (extrasTimerRef.current !== 0 && typeof window !== "undefined") {
                 window.clearTimeout(extrasTimerRef.current);
                 extrasTimerRef.current = 0;
@@ -3525,6 +3534,8 @@ function ensureDebugStyleTag() {
                 lastStopSeqRef.current = 0;
                 setTargetRunning(false);
                 refreshEpochRef.current += 1;
+                setRegs({ names: [], values: [] });
+                setSvd((prev) => ({ ...prev, values: {}, reg: "", fields: [] }));
                 window.dispatchEvent(new CustomEvent("d32-debug-session", { detail: { active: true } }));
                 await refreshBps();
                 /* 没有用户断点时先跑到 main，再由 runToMain 统一刷新。
@@ -3570,6 +3581,7 @@ function ensureDebugStyleTag() {
                 setGlobalVars([]);
                 setStaticGroups([]);
                 setStackFrames([]);
+                setRegs({ names: [], values: [] });
                 setSvd((prev) => ({ ...prev, values: {}, reg: "", fields: [] }));
                 /* 停止后把 gdb 断点转成本地待应用，下次启动自动恢复（VS Code 保留断点）。 */
                 const keep = mergeDebugBreakpoints(pendingRef.current, gdbBpsRef.current);
@@ -3615,9 +3627,11 @@ function ensureDebugStyleTag() {
 
       /** 目标停住时按寄存器地址取值；位域用寄存器自带的 bitOffset/bitWidth 解码。 */
       const readSvdRegister = React.useCallback(async (per, reg) => {
-        if (sessionActiveRef.current !== true) return;
+        if (sessionActiveRef.current !== true || targetRunningRef.current === true) return;
+        const epoch = refreshEpochRef.current;
         const key = String(per.name) + "/" + String(reg.name);
         const result = await gdb(["x/1xw 0x" + Number(reg.address).toString(16)]);
+        if (epoch !== refreshEpochRef.current || sessionActiveRef.current !== true || targetRunningRef.current === true) return;
         const last = result.text.split("\n").filter((line) => line.trim() !== "").slice(-1)[0] ?? "";
         const hex = /:\s*(0x[0-9a-f]+)\s*$/iu.exec(last);
         if (result.ok !== true || hex === null) {
@@ -3625,13 +3639,7 @@ function ensureDebugStyleTag() {
           return;
         }
         const numeric = parseInt(hex[1], 16);
-        const fields = {};
-        (reg.fields ?? []).slice(0, 32).forEach((field) => {
-          const width = Math.max(1, Number(field.bitWidth) || 1);
-          const offset = Number(field.bitOffset) || 0;
-          const mask = width >= 32 ? 0xFFFFFFFF : (1 << width) - 1;
-          fields[String(field.name)] = (numeric >>> offset) & mask;
-        });
+        const fields = decodeSvdFields(reg.fields, numeric);
         setSvd((prev) => ({
           ...prev,
           values: Object.assign({}, prev.values ?? {}, {
@@ -3655,7 +3663,10 @@ function ensureDebugStyleTag() {
         const base = min - (min % 4);
         const count = Math.ceil((max + 4 - base) / 4);
         if (!Number.isFinite(count) || count <= 0 || count > 256) {
-          for (const entry of entries) await readSvdRegister(per, entry.reg);
+          for (const entry of entries) {
+            if (epoch !== refreshEpochRef.current || sessionActiveRef.current !== true || targetRunningRef.current === true) return;
+            await readSvdRegister(per, entry.reg);
+          }
           return;
         }
         const result = await gdb(["x/" + String(count) + "xw 0x" + base.toString(16)]);
@@ -3673,13 +3684,7 @@ function ensureDebugStyleTag() {
             values[key] = { hex: "—", fields: {} };
             continue;
           }
-          const fields = {};
-          (entry.reg.fields ?? []).slice(0, 32).forEach((field) => {
-            const width = Math.max(1, Number(field.bitWidth) || 1);
-            const offset = Number(field.bitOffset) || 0;
-            const mask = width >= 32 ? 0xFFFFFFFF : (1 << width) - 1;
-            fields[String(field.name)] = (numeric >>> offset) & mask;
-          });
+          const fields = decodeSvdFields(entry.reg.fields, numeric);
           values[key] = { hex: "0x" + numeric.toString(16).toUpperCase().padStart(8, "0"), fields: fields };
         }
         setSvd((prev) => ({ ...prev, values: Object.assign({}, prev.values ?? {}, values) }));
@@ -16108,6 +16113,18 @@ function parseVariables(text) {
       });
     });
     return words;
+  }
+
+  /* 外设位域解码统一按无符号值返回；32 位字段的高位不能被 JS 位运算解释成负数。 */
+  function decodeSvdFields(fieldsSpec, numeric) {
+    var fields = {};
+    (fieldsSpec || []).slice(0, 32).forEach(function (field) {
+      var width = Math.max(1, Number(field.bitWidth) || 1);
+      var offset = Number(field.bitOffset) || 0;
+      var mask = width >= 32 ? 0xFFFFFFFF : (1 << width) - 1;
+      fields[String(field.name)] = ((numeric >>> offset) & mask) >>> 0;
+    });
+    return fields;
   }
 
 /* 核心寄存器：-data-list-register-names / -values 的 MI 输出。 */

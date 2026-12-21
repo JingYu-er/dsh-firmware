@@ -8,6 +8,20 @@
 
 验证：`npm run build`；目标套件 `esp32-debug-units` 14 pass / 0 fail；编译产物直接调用 planner 验证 `_scratch/esp32-jlink-openocd.cfg` 解析到 `D:/JingYu/Desktop/c8t6_vscode_test/demo/_scratch/esp32-jlink-openocd.cfg`；全量 `npm test` **1699 pass / 0 fail**；`npm run test:size` **2707.2 KB**（上限 3906.3 KB）通过；`npm run test:pack` 通过。当前已经打开的 DSH 宿主仍是旧代码，需重启才会加载本次修复；临时也可把真实配置框改为绝对路径。
 
+## 2026-12-21：调试寄存器/外设树随停点刷新与误暂停修复（S506）
+
+用户问寄存器和外设树的值是否随调试变化，并让检查相关 bug。实测路径（J-Link V9 + esp32-demo + 浏览器桥）：命中断点 `main/esp32-demo.c:60` 后界面状态从旧值变成 `pc=0x400d8b0b`、`a0=0x800e4913`、UART0 `FIFO=0x0000000F`（此前 0x26）；点步过后停在 62 行，`pc=0x400d8b10`、UART0 `FIFO=0x000000C3`；再步过到 87 行，`pc=0x400d8be5`、`FIFO=0x0000007F`。说明命中/单步的新停点会通过 `refreshStopViews → refreshCore` 刷新 CPU 寄存器，`scheduleExtras → refreshSvdValues → readSvdPeripheral` 刷新当前展开外设并重算位域；展开寄存器位域也会随值更新。
+
+发现并修复 3 个缺陷：
+
+1. **旧寄存器残留**：`setRegs` 只在刷新函数中写入，显式停止、会话意外结束、重开会话时都不清空；实测点「停止」后状态已是「调试已停止」，37 行旧 CPU 寄存器仍在。现在继续/暂停/步进命令发出时先清空 regs 与 `svd.values`；重开、手动停止、轮询发现会话结束（`wasActive` 变 false 的分支）会清掉 locals/args/globals/statics/stack 以及 regs 与 SVD 值。
+2. **运行中读寄存器会误暂停**：`readSvdRegister` 与 `refreshRegs` 以前只检查会话活跃，不检查 `targetRunningRef.current`。ESP32 `engine.eval` 对运行中目标执行读命令会先 `interrupt`；实测运行中点击 UART0 `FIFO` 行，状态从运行中变成「收到信号 · cpu.c:64 · esp_cpu_wait_for_intr」。现两条读取都加运行态 guard；`readSvdRegister` 也加 epoch 与停住态二次校验（与 `readSvdPeripheral` 一致），避免旧异步读取覆盖新停点。
+3. **32 位位域显示为内存有符号数**：`(numeric >>> offset) & mask` 在 width=32、bit31=1 时返回负 int32。抽出 `decodeSvdFields(fieldsSpec, numeric)` 统一 `>>> 0` 无符号化，两处寄存器路径共用；`0x80000001` 的全宽字段现在显示 `2147483649`，低 4 位与 bit31 的普通字段不受影响。
+
+边界：外设树只自动刷新当前展开的一个外设（`svd.open`），值只随新停点更新，目标运行中不做连续轮询；每个外设只显示/读取前 40 个寄存器和每个寄存器前 32 个位域，其余寄存器当前无 UI 入口（既有上限，本轮未扩大）。
+
+验证：`npm run build`；`node client-src/harness/build.mjs` 重建浏览器桥 harness；`node --test --test-name-pattern="S506|SVD 外设树" test/client-debug-units.test.mjs` 2 pass / 0 fail；真实新 bundle 验证继续后旧 regs/SVD 清空、运行中点 FIFO 不中断（状态保持运行中），暂停后重新读到 `pc=0x40083ed2`、37 个寄存器与 UART0 30 个值；停止后 regs=0、外设值=0。全量 `npm test` **1700 pass / 0 fail**；`test:size`、`test:pack` 通过。
+
 ## 2026-12-21：ESP32 构建成功只保留一句提示（S504）
 
 用户截图指出 ESP32 构建结果仍把 target、耗时、工程一致性、产物大小整段铺在调试台，要求直接写「ESP32 构建成功」即可。`BuildCard.run` 此前只对成功的 ESP32 串口烧录做单行收口（`esp32FlashDone` → 「烧录完成」），构建成功仍把服务端完整 `report.message` 放进 `note`。

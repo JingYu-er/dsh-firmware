@@ -1600,6 +1600,24 @@ test("SVD 外设树、条件断点与观察点都接进了调试页（S380）", 
   assert.ok(api.includes('debugSessions.stop("面板烧录前自动关闭")'), "烧录前服务端也会收调试");
 });
 
+test("S506：寄存器/外设树只在停住时刷新，32 位位域保持无符号", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function decodeSvdFields(");
+  const end = client.indexOf("\n  }\n", start);
+  assert.ok(start >= 0 && end > start, "位域解码函数必须存在");
+  const decode = new Function(client.slice(start, end + 4) + "; return decodeSvdFields;")();
+  assert.deepEqual(decode([{ name: "ALL", bitOffset: 0, bitWidth: 32 }], 0x80000001), { ALL: 2147483649 }, "32 位字段高位为 1 时仍是无符号值");
+  assert.deepEqual(
+    decode([{ name: "LOW", bitOffset: 0, bitWidth: 4 }, { name: "HIGH", bitOffset: 31, bitWidth: 1 }], 0x80000001),
+    { LOW: 1, HIGH: 1 },
+    "普通位域解码不变",
+  );
+  assert.match(client, /const refreshRegs = React\.useCallback\(async \(\) => \{\s*if \(targetRunningRef\.current === true\) return;/u, "运行中手动刷新 CPU 寄存器不能中断目标");
+  assert.match(client, /const readSvdRegister = React\.useCallback\(async \(per, reg\) => \{\s*if \(sessionActiveRef\.current !== true \|\| targetRunningRef\.current === true\) return;/u, "运行中点开外设寄存器不能中断目标");
+  assert.match(client, /if \(cmd === "continue"[^\n]*\) \{\s*setTargetRunning\(true\);\s*refreshEpochRef\.current \+= 1;\s*setRegs\(\{ names: \[\], values: \[\] \}\);\s*setSvd\(\(prev\) => \(\{ \.\.\.prev, values: \{\} \}\)\);/u, "继续/步进开始运行后要清掉旧寄存器与外设树值");
+  assert.match(client, /const text = "会话已结束（探针空闲）";[\s\S]{0,1000}?setStackFrames\(\[\]\);\s*setRegs\(\{ names: \[\], values: \[\] \}\);\s*setSvd\(\(prev\) => \(\{ \.\.\.prev, values: \{\}, reg: "", fields: \[\] \}\)\);/u, "会话意外结束时不能留旧值");
+});
+
 test("悬停框要不透明并按代码块排版（S381）", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   assert.ok(client.includes("background-color: var(--d32-raise"), "悬停框要有不透明底色");
@@ -2216,8 +2234,10 @@ test("S423：文件栏行悬停高亮不被行内透明背景覆盖", () => {
 
 test("S411：SVD 寄存器读取后按位域解码，不再只显示原始地址行", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
-  assert.ok(client.includes("const fields = {};"), "读取后要按字段拆位");
-  assert.ok(client.includes("fields[String(field.name)] = (numeric >>> offset) & mask;"), "每个位域单独存值");
+  assert.ok(client.includes("function decodeSvdFields(fieldsSpec, numeric)"), "读取后要按字段拆位");
+  assert.ok(client.includes("fields[String(field.name)] = ((numeric >>> offset) & mask) >>> 0;"), "每个位域单独存无符号值");
+  assert.ok(client.includes("const fields = decodeSvdFields(reg.fields, numeric);"), "单寄存器读取使用统一位域解码");
+  assert.ok(client.includes("const fields = decodeSvdFields(entry.reg.fields, numeric);"), "批量外设读取也使用统一位域解码");
   assert.ok(client.includes('"0x" + numeric.toString(16).toUpperCase().padStart(8, "0")'), "值显示成 8 位十六进制");
   assert.ok(client.includes("svdFieldValue(per, reg, field)"), "位域值贴在寄存器下面显示");
 });
