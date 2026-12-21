@@ -159,8 +159,10 @@ test("MiSession：start → 命令排队 → 控制台输出归属当前请求 �
   assert.equal(child.written.some((line) => line.includes("-target-select extended-remote 127.0.0.1:3333")), true);
   assert.equal(child.written.some((line) => line.includes("-gdb-set confirm off")), true, "握手命令要先发出去");
   const asyncAt = child.written.findIndex((line) => line.includes("-gdb-set mi-async on"));
+  const remoteTimeoutAt = child.written.findIndex((line) => line.includes("-gdb-set remotetimeout 10"));
   const targetAt = child.written.findIndex((line) => line.includes("-target-select extended-remote"));
   assert.ok(asyncAt >= 0 && asyncAt < targetAt, "异步 MI 要在连 target 之前打开，否则 -exec-interrupt 会卡住");
+  assert.ok(remoteTimeoutAt >= 0 && remoteTimeoutAt < targetAt, "远程超时要放宽到 10 s，否则 ESP32 首次握手会超时串包");
 
   const evaluated = await session.evaluate("$sp");
   assert.equal(evaluated, "0x20004fd0");
