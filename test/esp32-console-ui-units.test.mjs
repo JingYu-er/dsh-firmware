@@ -27,7 +27,12 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.ok(client.includes("Object.assign({}, body, { port: port.trim(), baud: Number(baud) > 0 ? Number(baud) : 460800 })"));
   assert.ok(client.includes('if (isEsp32 && openocdConfig.trim() !== "") sessionBody.openocdConfig = openocdConfig.trim();'));
   assert.ok(client.includes("先填写 ESP32 烧录串口"));
-  assert.ok(client.includes("ESP32 烧录不会自动选 COM 口"));
+  assert.ok(client.includes('callApi("GET", "serial/ports")'), "烧录串口从本机串口列表选择");
+  assert.ok(client.includes('result.value?.serialPorts?.esp32Ports'), "只按已探测的 ESP32 板级事实预选端口");
+  assert.ok(client.includes("已按上次探测到的 ESP32 板卡预选"), "有唯一探测证据时预选并提示");
+  assert.ok(client.includes("只预选有探测证据的 ESP32 串口"), "没有探测记录时让用户自己选 COM 口");
+  assert.ok(client.includes('scanningPorts ? "扫描中…" : "刷新串口"'), "可重新扫描串口");
+  assert.ok(client.includes('"烧录串口（ESP32 串口烧录，走 ROM bootloader）"'), "烧录串口选择与 OpenOCD 调试配置明确分开");
 });
 
 test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不保留 ARM 专用过滤", () => {

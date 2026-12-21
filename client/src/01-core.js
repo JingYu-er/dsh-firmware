@@ -4382,8 +4382,33 @@ function ensureDebugStyleTag() {
       const baudKey = "dsh-stm32:esp32-flash-baud:" + projectDir;
       const [port, setPort] = useState(() => { try { return window.localStorage.getItem(portKey) ?? ""; } catch (error) { return ""; } });
       const [baud, setBaud] = useState(() => { try { return window.localStorage.getItem(baudKey) ?? "460800"; } catch (error) { return "460800"; } });
+      const [ports, setPorts] = useState([]);
+      const [portsNote, setPortsNote] = useState("");
+      const [scanningPorts, setScanningPorts] = useState(false);
       React.useEffect(() => { try { window.localStorage.setItem(portKey, port); } catch (error) { /* 无需处理 */ } }, [portKey, port]);
       React.useEffect(() => { try { window.localStorage.setItem(baudKey, baud); } catch (error) { /* 无需处理 */ } }, [baudKey, baud]);
+      const refreshPorts = async () => {
+        setScanningPorts(true);
+        const result = await callApi("GET", "serial/ports");
+        setScanningPorts(false);
+        if (!result.ok) {
+          setPorts([]);
+          setPortsNote(result.error ?? "扫描串口失败");
+          return;
+        }
+        const listed = Array.isArray(result.value?.serialPorts?.ports) ? result.value.serialPorts.ports : [];
+        const known = Array.isArray(result.value?.serialPorts?.esp32Ports) ? result.value.serialPorts.esp32Ports.map(String) : [];
+        setPorts(listed);
+        /* 只预选有板级事实证据的 ESP32 串口；没有探测记录/多个候选时不替用户猜 COM 口。 */
+        const candidates = listed.map((item) => portLabelOf(item)).filter((name) => known.includes(name));
+        const picked = candidates.length === 1 ? candidates[0] : "";
+        if (port.trim() === "" && picked !== "") setPort((current) => (current.trim() === "" ? picked : current));
+        setPortsNote(port.trim() === "" && picked !== "" ? "已按上次探测到的 ESP32 板卡预选 " + picked + "，可以改选。" : listed.length === 0 ? "未发现可用串口：插好 USB 线后点「刷新串口」。" : "");
+      };
+      React.useEffect(() => {
+        if (!isEsp32) return;
+        void refreshPorts();
+      }, [isEsp32, projectDir]);
       const run = async (path, body, label) => {
         setBusy(label);
         setNote(label + "中…这期间页面不要关。");
@@ -4409,6 +4434,7 @@ function ensureDebugStyleTag() {
         setErrors(Array.isArray(report.errors) ? report.errors.slice(0, 5) : []);
       };
       const disabled = busy !== "" || projectDir === "";
+      const chosenPort = port.trim().toUpperCase();
       const button = (key, label, onClick, blocked) =>
         e(
           "button",
@@ -4439,11 +4465,33 @@ function ensureDebugStyleTag() {
             onChange: (event) => props.onOpenocdConfig?.(event.target.value),
             style: Object.assign({}, debugStyles.input, { width: "100%", boxSizing: "border-box" }),
           }),
+          e("label", { style: { opacity: 0.7 } }, "烧录串口（ESP32 串口烧录，走 ROM bootloader）"),
           e("div", { style: { display: "flex", gap: "5px" } },
-            e("input", { value: port, placeholder: "烧录串口，例如 COM6", onChange: (event) => setPort(event.target.value), style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: 0 }) }),
-            e("input", { value: baud, placeholder: "460800", inputMode: "numeric", onChange: (event) => setBaud(event.target.value), style: Object.assign({}, debugStyles.input, { width: "76px" }) }),
+            e("select", {
+              value: chosenPort,
+              title: ports.length > 0 ? portTitleOf(ports) : "点「刷新串口」列出本机串口",
+              onChange: (event) => setPort(event.target.value),
+              style: Object.assign({}, debugStyles.input, { flex: "1 1 auto", minWidth: 0 }),
+            },
+              e("option", { value: "" }, ports.length === 0 ? "未发现串口，点右侧刷新" : "选择烧录串口…"),
+              chosenPort !== "" && !ports.some((item) => portLabelOf(item) === chosenPort)
+                ? e("option", { value: chosenPort }, chosenPort + "（已保存）")
+                : null,
+              ports.map((item) => {
+                const name = portLabelOf(item);
+                const detail = portDetailOf(item);
+                return e("option", { key: name, value: name, title: detail }, name + (detail === "" ? "" : " · " + detail));
+              }),
+            ),
+            e("button", { type: "button", style: Object.assign({}, debugStyles.button, { flex: "0 0 auto", width: "auto" }), disabled: scanningPorts, onClick: () => { void refreshPorts(); }, title: "重新扫描本机串口" }, scanningPorts ? "扫描中…" : "刷新串口"),
           ),
-          e("div", { style: { opacity: 0.55, lineHeight: 1.55 } }, "ESP32 烧录不会自动选 COM 口；调试配置为空时由引擎按工程 openocd.cfg 查找并报告缺失项。"),
+          e("div", { style: { display: "flex", alignItems: "center", gap: "5px" } },
+            e("span", { style: { opacity: 0.65 } }, "下载波特率"),
+            e("input", { value: baud, placeholder: "460800", inputMode: "numeric", onChange: (event) => setBaud(event.target.value), style: Object.assign({}, debugStyles.input, { width: "76px" }) }),
+            e("span", { style: { opacity: 0.45 } }, "默认 460800"),
+          ),
+          portsNote === "" ? null : e("div", { style: { opacity: 0.7, lineHeight: 1.55 } }, portsNote),
+          e("div", { style: { opacity: 0.55, lineHeight: 1.55 } }, "只预选有探测证据的 ESP32 串口；没有记录时自己选 COM 口，不猜。烧录前会自动停掉占用串口的监控。OpenOCD 配置只给「调试」用，留空会按工程 openocd.cfg 查找。"),
         ),
         note === "" ? null : e("div", { style: { padding: "3px 0 0", opacity: 0.75 } }, note),
         errors.length === 0 ? null : e("div", { style: { padding: "2px 0 0", opacity: 0.85, fontFamily: "ui-monospace, monospace", whiteSpace: "pre-wrap" } }, errors.join("\n")),

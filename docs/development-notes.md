@@ -1,5 +1,17 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：ESP32 调试台补串口选择、板级事实预选与烧录前释放串口（S495）
+
+现象：用户截图里「构建与烧录」只剩一个要求手填 `烧录串口，例如 COM6` 的输入框，没有探测记录时「烧录」一直灰着，看起来像没做串口烧录，于是问“这块是不是得加一个串口烧录的功能”。实际按钮已有，`POST /flash` 的 ESP32 分支走 `runEsp32FlashForConsole` → `idf.py -p PORT -b BAUD flash` 并要求校验证据；问题是端口只能手输、空着时按钮禁用且缺少解释，且用户不知道填哪个 COM。
+
+改法：
+
+- `src/engine/web-api.ts` 的 `/serial/ports` 响应新增 `serialPorts.esp32Ports`：读 `readBoardFacts(env)` 的真实 esptool 探测缓存（`board.source.port`），大写去重；没有探测记录为空数组，不按 VID/PID 猜。
+- `client/src/01-core.js` 的 `BuildCard` 打开 ESP32 工程时 GET `serial/ports`，把原文本框换成下拉列表（`COM6 · USB-SERIAL CH340 · 1A86:7523` 的端口 + 描述），旁边加「刷新串口」，下载波特率默认 460800。仅当已保存串口为空、当前可枚举端口里恰好有一个被 `esp32Ports` 证实是 ESP32 探过的端口时预选它并提示；没有证据或多个候选不预选，由用户选。按工程保存仍用原 localStorage key。
+- 选好端口后「烧录」按钮解除禁用，payload/后端接口不变。后端在 ESP32 分支先查 `serialStatus({ env })`：只有监控正开着且占着目标 COM 时才 `closeSerial` 并 `stopWavePump`；别的端口不动。串口校验失败仍先拒绝（400），不动已有监控。
+
+验证：`npm run build`；`esp32-console-ui-units` 的 BuildCard 断言改为新行为（列表/预选/刷新/说明）并新增静态回归；`esp32-debug-console-units` 新增 `/serial/ports` 路由测试（临时 boards 事实 → `esp32Ports:["COM6"]`）及释放监控的源码断言。直接用新 lib 调 `/serial/ports`（真实 env）返回 ports `["COM3","COM5","COM4","COM6"]`、esp32Ports `["COM6"]`；本机探测缓存里 ESP32-D0WDQ6 对应 COM6。全量 `npm test` 129 套件 / **1694 pass / 0 fail**（首跑 `wave-buckets-units` 的 S357 时序 flake 失败，单跑和复跑均通过，与本改动无关）；`test:pack` / `test:size`（包体 2689.7 KB）通过。**注意：运行中的 DSH 需重启才能加载新后端和前端**；重启前只刷新页面可拿到下拉列表，但拿不到 ESP32 预选字段且旧服务端不会自动释放串口监控。
+
 ## 2026-12-21：鼠标停在 lint 行首图标上时诊断浮层是白底（S492）
 
 现象：把鼠标放到编辑器的黄色三角形（lint gutter marker）上，浮层仍是 CM6 默认浅色（`#f5f5f5` 底、`#bbb` 边框）配 `#ccc` 灰字，与调试台深色外观不一致；悬停代码下划波浪线时反而是深色的。用户 m01592 明确“放到前面的三角形上，就是白色的”。

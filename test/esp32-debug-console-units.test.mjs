@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -223,6 +223,23 @@ test("ESP32 调试台 HTTP：provider 路由、watch 路由和缺串口烧录在
     esp32DebugEngine.status = original.status;
     esp32DebugEngine.consoleSnapshot = original.snapshot;
   }
+});
+
+test("ESP32 调试台 HTTP：串口列表带 ESP32 板级事实探测到的端口，烧录前收掉占用串口的监控", async () => {
+  const cacheHome = join(fixtureRoot, "esp32-home");
+  mkdirSync(join(cacheHome, "boards"), { recursive: true });
+  writeFileSync(join(cacheHome, "boards", "probe-001.json"), JSON.stringify({
+    schema: 1, kind: "dsh-firmware.esp32.board", mac: "aa:bb:cc:dd:ee:ff", chip: "ESP32-D0WDQ6",
+    revision: "", features: [], crystal: "40 MHz", flash: null, probedAt: "2026-12-21T00:00:00.000Z",
+    source: { port: "com6", baud: 115200, tool: "esptool", rawHash: "fixture" }, target: "esp32",
+  }));
+  const deps = { subprocess: {}, env: { DSH_ESP32_HOME: cacheHome }, chat: {} };
+  const listed = await handleWebApi({ method: "GET", path: WEB_API_PREFIX + "/serial/ports", query: {}, deps });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.serialPorts.esp32Ports, ["COM6"], "只把真实探测过的端口作为预选依据，并统一大写");
+  const source = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  assert.ok(source.includes("String(held.session?.port ?? \"\").trim().toLowerCase() === port.toLowerCase()"), "只释放占着目标串口的监控，不动别的端口");
+  assert.ok(source.includes("const closedSerial = await closeSerial({ env });"), "ESP32 烧录前释放串口监控占用的 COM");
 });
 
 async function callApi({ method, path, query, body, deps }) {
