@@ -2184,6 +2184,24 @@ test("S422：诊断浮层使用调试台深色主题，不再吃 CM6 的浅色�
   assert.ok(client.includes("background: var(--d32-panel)"), "深色/浅色两套主题都适配");
 });
 
+test("S492：悬停 lint 行首图标时，浮层根节点本身就是 ul.cm-tooltip，也要走 DSH 深色变量", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  assert.ok(
+    client.includes("div.cm-tooltip.cm-tooltip-above, div.cm-tooltip.cm-tooltip-below, ul.cm-tooltip-lint.cm-tooltip { background: var(--d32-raise)"),
+    "行首 lint 图标的浮层没有 div 包裹：ul 自己就是 .cm-tooltip，必须一起匹配并压过 CM 浅色 base theme",
+  );
+  assert.ok(
+    client.includes("div.cm-tooltip > ul.cm-tooltip-lint, ul.cm-tooltip-lint.cm-tooltip {"),
+    "诊断列表的深色底色也要覆盖无 div 包裹的形态",
+  );
+});
+
+test("S493：clangd 会话用 --query-driver 让 GCC 报告内置系统头目录（ESP-IDF 的 sys/reent.h）", () => {
+  const host = readFileSync(new URL("../src/engine/lsp-client.ts", import.meta.url), "utf8");
+  assert.ok(host.includes("readCompilerDriver(compileCommands)"), "从 compile_commands 取真实编译器");
+  assert.ok(host.includes('"--query-driver=" + driver'), "把编译器路径作为 --query-driver 传给 clangd");
+});
+
 test("S423：文件栏行悬停高亮不被行内透明背景覆盖", () => {
   const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
   const start = client.indexOf("const rowStyle = (depth) => ({");

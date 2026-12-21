@@ -1243,9 +1243,9 @@
   ".cm-tooltip.cm-completionInfo { max-height: 200px; overflow: auto; width: 320px; }",
   ".cm-tooltip-autocomplete > ul { max-height: 240px; }",
   /* S399：补全浮层原来吃的是 CM6 的浅色 base theme，和整台深色工作台完全两张皮（用户截图）。 */
-  "div.cm-tooltip.cm-tooltip-above, div.cm-tooltip.cm-tooltip-below { background: var(--d32-raise); color: var(--d32-text); border: 1px solid var(--d32-line-2); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }",
+  "div.cm-tooltip.cm-tooltip-above, div.cm-tooltip.cm-tooltip-below, ul.cm-tooltip-lint.cm-tooltip { background: var(--d32-raise); color: var(--d32-text); border: 1px solid var(--d32-line-2); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }",
   /* S422：诊断浮层吃 CM6 浅色默认主题（白底灰字），与调试台深色外观不统一。 */
-  "div.cm-tooltip > ul.cm-tooltip-lint { margin: 0; padding: 4px 0; list-style: none; background: var(--d32-panel); color: var(--d32-text); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); max-width: 760px; }",
+  "div.cm-tooltip > ul.cm-tooltip-lint, ul.cm-tooltip-lint.cm-tooltip { margin: 0; padding: 4px 0; list-style: none; background: var(--d32-panel); color: var(--d32-text); border: 1px solid var(--d32-line-2); border-radius: var(--d32-r); max-width: 760px; }",
   "ul.cm-tooltip-lint .cm-diagnostic { margin: 0; padding: 4px 10px 4px 8px; background: transparent; color: var(--d32-text); border-left-width: 3px; font-family: var(--d32-font); font-size: 12px; line-height: 1.5; white-space: normal; }",
   "ul.cm-tooltip-lint .cm-diagnostic-error { border-left-color: var(--d32-err); }",
   "ul.cm-tooltip-lint .cm-diagnostic-warning { border-left-color: var(--d32-warn); }",

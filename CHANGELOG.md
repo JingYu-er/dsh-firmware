@@ -23,6 +23,8 @@
 - **调试台首帧不挂 ref 导致整页跟着滚、右栏一直定位会话**：工程 override 非空时 `Channels` 的 pending 首帧根节点没有 `shellRef`，而 `useHostRect` / `useFitHeight` / `useChatSessionId` / `useComposerBridge` 的挂载 effect 只跑一次，识别完成后不再重测；`hostRect` 停在 null、不写 `position: fixed`，内容把整页撑高；右栏同时卡在「正在定位当前会话…」。现在 pending 与正式分支共用同一 `div.d32-app`、都挂 `shellRef`，并补了 `client-debug-units` 回归（S489）。
 - **ESP-IDF 工程建完不出现在调试台下拉**：`esp32_project_create` 只跑官方 `create-project` / `set-target`，没有写工程选择器认的 `.dsh-stm32/project.json` 与工作区索引，新建的 `esp32-demo` 扫描不到；当前工作区根 `demo` 自己带工程清单，按 S84 扫描只列根工程，兄弟工程更依赖索引。现在创建成功后会写工程清单并登记到父目录的工作区索引，并补 `esp32-units` 回归（S490）。
 - **插件状态目录改名为 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容**：新增 `state-dirs` 统一路径口径——新路径存在用新、只存在旧路径则继续原地读写（不复制/搬移旧目录，也不丢旧配置）；新工程与全新状态写 `.dsh-firmware`。工程清单、工作区索引、flow/dashboard、备份与快照、toolchain/serial 配置、证据缓存、回收站与前端提示同步更新；`dsh-stm32.conf` / `DSH_STM32_*` 环境变量与清单 `kind` 保持兼容。新增 `state-dirs-units` 4 项覆盖旧目录读取与写入落点，`npm test` 129 套件 / 1690 pass / 0 fail（S491）。
+- **行首 lint 图标悬停浮层仍是浅色**：鼠标停在编辑器黄色三角形（lint gutter marker）上时，CM6 把 `.cm-tooltip` 直接放在 `ul.cm-tooltip-lint` 上，没有外层 `div`，原深色规则只匹配了波浪线的 `div.cm-tooltip` 形态，导致白底 `#f5f5f5`、灰字。现在两条工具提示规则都覆盖 `ul.cm-tooltip-lint.cm-tooltip`（特异性压过 CM6 base theme），实测 computed 背景 `rgb(24,24,24)`，与波浪线悬停和调试台一致；加 `client-debug-units` 回归（S492）。
+- **ESP32 源码 clangd 报找不到 `sys/reent.h`**：ESP-IDF 的 compile_commands 未把 GCC 内置系统头目录列成 `-isystem`，而 clangd 启动没带 `--query-driver`；现在从编译数据库取真实 gcc/clang 路径并传 `--query-driver`，实测 `driver/uart.h` 等 IDF 头的 `pp_file_not_found` 与误报消失、真实工程 0 诊断。加 `lsp-coverage-units` / `client-debug` 回归（S493）。
 
 ### 明确未做与范围
 

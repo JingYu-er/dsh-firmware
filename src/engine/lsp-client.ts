@@ -10,7 +10,7 @@ import { statSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname, extname } from "node:path";
 import { lspStatus } from "./lsp.js";
-import { isCoveredByCompileDb, readCompileCoverage, type CompileCoverage } from "./lsp-coverage.js";
+import { isCoveredByCompileDb, readCompileCoverage, readCompilerDriver, type CompileCoverage } from "./lsp-coverage.js";
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -40,7 +40,13 @@ class Session {
     this.root = root;
     this.compileCommands = compileCommands;
     const args = ["--background-index", "--log=error"];
-    if (compileCommands !== "") args.unshift("--compile-commands-dir=" + dirname(compileCommands));
+    if (compileCommands !== "") {
+      args.unshift("--compile-commands-dir=" + dirname(compileCommands));
+      /* ESP-IDF 的 CMake 编译数据库没有把 GCC 的内置系统头目录写成 -isystem，
+         不查驱动时 clangd 连 stdio 背后的 sys/reent.h 都找不到（S493）。 */
+      const driver = readCompilerDriver(compileCommands);
+      if (driver !== "") args.unshift("--query-driver=" + driver);
+    }
     this.process = spawn(clangdPath, args, { cwd: root, windowsHide: true });
     this.process.stdout.on("data", (chunk: Buffer) => {
       this.feed(chunk);

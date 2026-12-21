@@ -1,5 +1,29 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：鼠标停在 lint 行首图标上时诊断浮层是白底（S492）
+
+现象：把鼠标放到编辑器的黄色三角形（lint gutter marker）上，浮层仍是 CM6 默认浅色（`#f5f5f5` 底、`#bbb` 边框）配 `#ccc` 灰字，与调试台深色外观不一致；悬停代码下划波浪线时反而是深色的。用户 m01592 明确“放到前面的三角形上，就是白色的”。
+
+根因：lintGutter 的图标 tooltip 直接把 `.cm-tooltip` 和 `.cm-tooltip-below` 加在根节点 `ul.cm-tooltip-lint` 自己身上（无外层 `div.cm-tooltip`）；S422 写的 `div.cm-tooltip > ul.cm-tooltip-lint` 和 `div.cm-tooltip.cm-tooltip-above, div.cm-tooltip.cm-tooltip-below` 只匹配波浪线的 `div` 包裹形态。只有 `.cm-diagnostic` 子规则命中，背景回落 CM baseTheme light。
+
+改法：`client/src/01-core.js` 的 `DEBUG_CSS` 两条规则追加 `ul.cm-tooltip-lint.cm-tooltip`（特异性 0,2,1，压过 CM 主题里的两 class 规则），同一套 `--d32-panel` / `--d32-text` / 边框 / 圆角 / 阴影覆盖行首图标和波浪线两种 DOM。`test/client-debug-units.test.mjs` 加 S492 回归。
+
+验证：桌面真实 DOM 实测悬停 `.cm-lint-marker` 是 `<ul class="cm-tooltip-lint cm-tooltip cm-tooltip-below">`，修前 computed `backgroundColor rgb(245,245,245)`、边框 `rgb(187,187,187)`；`npm run build` 后重载页面（style tag 含新规则），仍悬停同一图标：computed `backgroundColor rgb(24,24,24)`、`color rgb(204,204,204)`、`border-color rgb(60,60,60)`，可见深色浮层出现；悬停波浪线的 `div.cm-tooltip` 形态仍为深色。`client-debug-units` 199 pass。
+
+## 2026-12-21：ESP32 源码一用 IDF 头，clangd 就报找不到 sys/reent.h（S493）
+
+现象：给 `esp32-demo` 写 UART 程序引入 `driver/uart.h`、`esp_err.h` 后，编辑器出现 `pp_file_not_found`：In included file `'sys/reent.h' file not found`，指向 `D:/Espressif/esp-idf/components/newlib/platform_include/sys/reent.h:15` 的 `include_next`；另提示 FreeRTOS.h 未直接使用。
+
+根因：ESP-IDF CMake 导出的 compile_commands 只有 `-I` 组件目录，没有把 GCC 内置系统头目录（`<toolchain>/xtensa-esp-elf/include` 等）写成 `-isystem`；`lsp-client.ts` 启 clangd 时未带 `--query-driver`，clangd 不去问 gcc，于是 include_next 的 sys/reent.h 找不到。
+
+改法：`src/engine/lsp-coverage.ts` 新增 `parseCompilerDriver(text)` / `readCompilerDriver(path)`：从 compile_commands 第一条可识别 gcc/g++/clang/cc/c++ 的命令取编译器路径（支持 command 引号、arguments 数组、Windows 反斜杠规范化成 `/`）。`src/engine/lsp-client.ts` 的 Session 有 compileCommands 时加 `--query-driver=<driver>`。加 `lsp-coverage-units` 与 client-debug S493 回归。另删掉 `esp32-demo/main/esp32-demo.c` 里真正多余的 `#include "freertos/FreeRTOS.h"`（task.h 已拉入）。
+
+验证：手动 `clangd --check --query-driver=<xtensa gcc>` 确认缺失 sys/reent 消失；重建后用新 `lib/engine/lsp-client.js` 对真实 ESP-IDF compile_commands/源码起 clangd，`hover ok: true`，修复前 2 条诊断 → 删掉冗余 FreeRTOS.h 后 **diagnostic count: 0**。ESP32 固件 `esp32_build` 15.5 s、0 error / 0 warning。运行中的 DSH 服务端还需重启，才会用带 query-driver 的新 lsp-client（只刷新页面不够）。
+
+## 2026-12-21：esp32-demo 串口测试程序（S494）
+
+`D:\JingYu\Desktop\c8t6_vscode_test\demo\esp32-demo\main\esp32-demo.c` 写成 ESP-IDF UART0 示例：115200 8N1、RX=GPIO3 TX=GPIO1、驱动直接收发（vsnprintf 输出，不用 stdio 缓冲）；开机打印 `[esp32-demo] UART0 ready`；按行回显 `[esp32-demo] echo> ...`；发送 `ping` 回 `pong`；每 5 秒（没有输入中的半行时）打 heartbeat #n: uptime、rx bytes。未烧录，只构建验证：`esp32_build` 成功 target esp32、15.2–15.5 s、0 error/0 warning，esp32-demo.elf 2,901,004 B / bin 197,424 B。
+
 ## 2026-12-21：插件状态目录改名为 `.dsh-firmware`，兼容旧 `.dsh-stm32`（S491）
 
 用户要求：`.dsh-stm32` 改为 `.dsh-firmware`，但仍然对 `.dsh-stm32` 保持兼容。
