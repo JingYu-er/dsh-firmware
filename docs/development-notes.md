@@ -1,5 +1,15 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：ESP32 调试台补上官方 SVD 外设树（S503）
+
+用户指出「esp32的调试中好像还少了个设备树」。核对后确认缺的是 STM32 调试页的「外设树」：`client/src/01-core.js` 的 `loadSvd` 对 `isEsp32` 直接返回，`TreeSection` 用 `isEsp32 ? null : e(...)` 隐藏，`src/engine/web-api.ts` 的 `/svd/tree` 也对 ESP32 返回 404。这是为免 ESP32 误用 ST 的 F1 SVD 而先做的显式禁用，不是遗漏渲染。
+
+改法：新增 `src/engine/esp32/svd.ts`，按 `inspectEsp32Project(projectDir).target`（缺省 esp32）选择目标；数据源固定到 Espressif 官方 `espressif/svd` 仓库（Apache-2.0）提交 `be20aa12560889d6125d144cdb48cf615ac17628`，按 target 下载 `svd/<target>.svd`。下载顺序沿用数据资产的三源策略：jsDelivr → fastly → GitHub raw，避免单一路径超时；成功后才写入用户状态目录的 `esp32-svd/<ref12>/<target>.svd`（经 `statePath(home, ...)`，兼容旧 `.dsh-stm32`）。已有缓存离线复用；SVD 内容必须包含 `<device>/<peripherals>` 且能解析出外设才接受；官方仓未覆盖的 target（如 c5/c61/h21/h4）返回明确的暂无提示，不手写寄存器表。解析直接复用 `src/data/svd-xml.ts` 的 `parseSvdXml`（支持 derivedFrom 与 dim 寄存器，零运行时依赖）；按「外设 → 寄存器 → 位域」映射为调试台现有树结构，支持 peripheral/register 过滤，并在内存中按 path + size + mtime 缓存解析结果。web-api `/svd/tree` 的 ESP32 分支调用该异步加载；前端移除 `loadSvd` 的 ESP32 提前返回和外设树的 `isEsp32 ? null` gating，现有 `readSvdRegister`/`readSvdPeripheral` 的 GDB 内存读取与位域解码逻辑不改。
+
+真实数据核对：下载的官方 `esp32.svd`（v16）用现有解析器得到 **46 个外设 / 2641 个寄存器 / 9433 个位域**，整棵映射树 `JSON.stringify` 约 **730,020 字节**；样本 UART0 基址 `0x3ff40000`，寄存器 `CLKDIV @ 0x3ff40014`、`STATUS @ 0x3ff4001c`。通过构建产物 `lib/engine/esp32/svd.js` 实际读取 `esp32-demo` 成功（约 2.2 s，首次下载并落盘缓存）。随后用 `esp32_debug_session`（J-Link V9 + 临时 WinUSB，配置 `_scratch/esp32-jlink-openocd.cfg`）启动真实会话，`esp32_debug_eval` 执行 `x/1xw 0x3ff40014` 与 `x/8xw 0x3ff40000` 返回执行完成；随后用 `esp32_debug_stop` 释放会话。未做真实浏览器里展开外设后的值显示目视验收（当前 DSH 宿主需要重启才加载本轮新代码）。
+
+测试：`test/esp32-debug-console-units.test.mjs` 新增 3 项：映射外设/寄存器/位域与过滤；带缓存时 `POST /svd/tree` 返回 ESP32 外层树且不联网；缺缓存时只从固定提交的官方源下载一次并落盘复用。`test/esp32-console-ui-units.test.mjs` 更新原「ESP32 不请求外设树」断言为「外设树对 ESP32 渲染、旧无 SVD 提示已移除」。`npm run build` 后 `node --test test/esp32-debug-console-units.test.mjs test/esp32-console-ui-units.test.mjs` 共 **16 pass / 0 fail**；全量 `npm test` **1699 pass / 0 fail**；`npm run test:size`（2706.4 KB，上限 3906.3 KB）与 `npm run test:pack` 全部通过。后续升级官方 SVD 时同时改 `ESPRESSIF_SVD_REF`，新短哈希目录会自然绕开旧缓存；仍需按上游 README 的提醒把 SVD 当成 in-progress 数据，不承诺覆盖全部外设、寄存器或位域。
+
 ## 2026-12-21：ESP32 首次 GDB 握手 vMustReplyEmpty 串包（S501→S502）
 
 用户把 J-Link 四根 JTAG 线接到经典 ESP32 后重试。J-Link Commander 先验证了接线：S/N 602717758，JTAG 自动检测 `TotalIRLen = 10`，两个 TAP 都是 `Id: 0x120034E5, IRLen: 05`，与 OpenOCD `target/esp32.cfg` 的 `_CPUTAPID 0x120034e5` 相符，VTref≈3.28 V。OpenOCD 起初报 `Failed to open device: LIBUSB_ERROR_NOT_FOUND` / `No J-Link device found`：Windows 的 J-Link MI_02 接口仍绑定 SEGGER 驱动，libusb 读不到。经用户同意把该接口临时绑定 WinUSB（SEGGER 原驱动为 `oem144.inf`，新包 `oem84.inf`，使用临时签名证书 CN=DSH-JLink-WinUSB-Temporary，只放 LocalMachine Root/TrustedPublisher）后，`interface/jlink.cfg` + `transport select jtag` + `adapter speed 1000` + `target/esp32.cfg` 通过 OpenOCD v0.12.0-esp32-20260831 识别 J-Link V9，两个 `esp32.tap` 均 found，esp32.cpu0/cpu1 都 `Examination succeed`。

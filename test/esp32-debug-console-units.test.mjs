@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   isEsp32ConsoleProject,
@@ -18,6 +18,8 @@ import {
   resetEsp32ConsoleWatchesForTest,
 } from "../lib/engine/esp32/debug-console.js";
 import { esp32DebugEngine } from "../lib/engine/esp32/debug.js";
+import { ESPRESSIF_SVD_REF, esp32SvdCachePath, espressifSvdUrls, mapEsp32SvdTree, readEsp32SvdTree, resetEsp32SvdCache } from "../lib/engine/esp32/svd.js";
+import { parseSvdXml } from "../lib/data/svd-xml.js";
 import { handleWebApi, WEB_API_PREFIX } from "../lib/engine/web-api.js";
 
 const fixtureRoot = mkdtempSync(join(tmpdir(), "dsh-esp32-console-"));
@@ -245,3 +247,93 @@ test("ESP32 调试台 HTTP：串口列表带 ESP32 板级事实探测到的端�
 async function callApi({ method, path, query, body, deps }) {
   return await handleWebApi({ method, path: WEB_API_PREFIX + path, ...(query === undefined ? {} : { query }), ...(body === undefined ? {} : { body: JSON.stringify(body) }), deps });
 }
+
+const ESP32_SVD_FIXTURE = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<device schemaVersion="1.3"><name>ESP32-S3</name><version>1.0</version><description>fixture</description>',
+  '<addressUnitBits>8</addressUnitBits><width>32</width><peripherals>',
+  '<peripheral><name>UART0</name><description>fixture uart</description><baseAddress>0x60000000</baseAddress>',
+  '<registers><register><name>FIFO</name><description>fixture register</description><addressOffset>0x0</addressOffset>',
+  '<size>0x20</size><access>read-write</access><fields>',
+  '<field><name>DATA</name><description>fixture field</description><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field>',
+  '<field><name>VALID</name><description>fixture field</description><bitOffset>8</bitOffset><bitWidth>1</bitWidth></field>',
+  '</fields></register></registers></peripheral></peripherals></device>',
+].join("");
+
+test("ESP32 外设树：Espressif SVD 映射为调试台通用的外设/寄存器/位域结构并支持过滤", () => {
+  const doc = parseSvdXml(ESP32_SVD_FIXTURE);
+  const tree = mapEsp32SvdTree(doc, "esp32s3");
+  assert.equal(tree.ok, true);
+  assert.equal(tree.chip, "ESP32-S3");
+  assert.equal(tree.source, "espressif-svd");
+  assert.equal(tree.peripherals.length, 1);
+  assert.equal(tree.peripherals[0].baseAddress, 0x60000000);
+  assert.equal(tree.peripherals[0].registers[0].name, "FIFO");
+  assert.equal(tree.peripherals[0].registers[0].address, 0x60000000);
+  assert.equal(tree.peripherals[0].registers[0].size, 32);
+  assert.deepEqual(tree.peripherals[0].registers[0].fields, [
+    { name: "DATA", bitOffset: 0, bitWidth: 8 },
+    { name: "VALID", bitOffset: 8, bitWidth: 1 },
+  ]);
+  const filtered = mapEsp32SvdTree(doc, "esp32s3", { peripheral: "UART0", register: "FIFO" });
+  assert.equal(filtered.peripherals.length, 1);
+  assert.equal(filtered.peripherals[0].registers.length, 1);
+  assert.equal(mapEsp32SvdTree(doc, "esp32s3", { peripheral: "UART1" }).peripherals.length, 0);
+});
+
+test("ESP32 调试台 HTTP：/svd/tree 使用按 target 缓存的官方 SVD，回显外设树且不联网", async () => {
+  const home = join(fixtureRoot, "esp32-svd-http-home");
+  const env = { ...process.env, USERPROFILE: home, HOME: home };
+  const file = esp32SvdCachePath("esp32s3", env);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, ESP32_SVD_FIXTURE);
+  resetEsp32SvdCache();
+  const originalFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => { called += 1; throw new Error("有缓存时不应联网"); };
+  try {
+    const response = await callApi({ method: "POST", path: "/svd/tree", body: { projectDir: espProject }, deps: { env, chat: {} } });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.svd.ok, true);
+    assert.equal(response.body.svd.source, "espressif-svd");
+    assert.equal(response.body.svd.chip, "ESP32-S3");
+    assert.equal(response.body.svd.peripherals[0].name, "UART0");
+    assert.equal(response.body.svd.peripherals[0].registers[0].address, 0x60000000);
+    assert.equal(called, 0, "从缓存读取不应访问网络");
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetEsp32SvdCache();
+  }
+});
+
+test("ESP32 外设树：缺缓存时从 Espressif 固定提交下载一次并落用户缓存", async () => {
+  const home = join(fixtureRoot, "esp32-svd-download-home");
+  const env = { ...process.env, USERPROFILE: home, HOME: home };
+  const file = esp32SvdCachePath("esp32s3", env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let requested = "";
+  globalThis.fetch = async (url) => {
+    calls += 1;
+    requested = String(url);
+    return new Response(ESP32_SVD_FIXTURE, { status: 200, headers: { "content-type": "application/xml" } });
+  };
+  resetEsp32SvdCache();
+  try {
+    const first = await readEsp32SvdTree(espProject, { env });
+    assert.equal(first.ok, true);
+    assert.equal(first.chip, "ESP32-S3");
+    assert.equal(calls, 1);
+    assert.equal(requested, espressifSvdUrls("esp32s3")[0]);
+    assert.ok(requested.includes(ESPRESSIF_SVD_REF) && requested.includes("espressif/svd") && requested.endsWith("/svd/esp32s3.svd"));
+    assert.equal(existsSync(file), true);
+    resetEsp32SvdCache();
+    const second = await readEsp32SvdTree(espProject, { env });
+    assert.equal(second.ok, true);
+    assert.equal(second.peripherals[0].name, "UART0");
+    assert.equal(calls, 1, "第二次读取应复用磁盘缓存");
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetEsp32SvdCache();
+  }
+});

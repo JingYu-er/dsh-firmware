@@ -103,6 +103,7 @@ import { btConnect, btDisconnect, btStatus } from "./bluetooth-ble-client.js";
 import { closeWifi, openWifi, wifiStatus } from "./wifi.js";
 import { esp32DebugEngine } from "./esp32/debug.js";
 import { readBoardFacts } from "./esp32/facts.js";
+import { readEsp32SvdTree } from "./esp32/svd.js";
 import {
   consoleProviderInfo,
   esp32PanelBreakpoints,
@@ -1251,13 +1252,22 @@ export async function handleWebApi(input: {
     return ok({ rtt: { ok: true, running: status.running || prs.active, port: status.port, records: status.records, backend: prs.active ? "probe-rs" : "openocd", probeRs: prs } });
   }
   if (path === WEB_API_PREFIX + "/svd/tree") {
-    // SVD 外设树：只读资源包里的 JSON，不碰硬件；读寄存器值走 /debug/eval。
+    // SVD 外设树：只读 SVD 数据，不碰硬件；读寄存器值走 /debug/eval。
     const projectDir = typeof query["projectDir"] === "string" ? query["projectDir"] : typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
     if (projectDir === "") return fail(400, "缺少 projectDir");
-    if (isEsp32ConsoleProject(projectDir)) return fail(404, "ESP32 当前无 SVD/设备树数据源；CPU 寄存器与内存请使用调试页的寄存器/表达式读取");
     const peripheral = typeof query["peripheral"] === "string" ? query["peripheral"] : "";
     const register = typeof query["register"] === "string" ? query["register"] : "";
     const env = envOf(input.deps);
+    if (isEsp32ConsoleProject(projectDir)) {
+      const espTree = await readEsp32SvdTree(projectDir, {
+        env,
+        ...(peripheral === "" ? {} : { peripheral }),
+        ...(register === "" ? {} : { register }),
+        ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
+      });
+      if (!espTree.ok) return fail(404, espTree.message);
+      return ok({ svd: espTree });
+    }
     if (!usesLegacyAssetOverride(env)) {
       const cpn = readIocChip(projectDir);
       if (cpn !== "") {

@@ -2968,17 +2968,13 @@ function ensureDebugStyleTag() {
       const svdRef = React.useRef(svd);
       const refreshSvdValuesRef = React.useRef(null);
       const loadSvd = React.useCallback(async () => {
-        if (isEsp32) {
-          setSvd((prev) => ({ ...prev, tree: null, note: "ESP32 当前不使用 SVD 外设树；请在「变量」或表达式求值中读取寄存器/内存。" }));
-          return;
-        }
         const result = await callApi("POST", "svd/tree", { projectDir: projectDir });
         if (result.ok !== true) {
           setSvd((prev) => ({ ...prev, tree: null, note: String(result.error ?? "SVD 读取失败") }));
           return;
         }
         setSvd((prev) => ({ ...prev, tree: result.value.svd ?? null, note: "" }));
-      }, [projectDir, isEsp32]);
+      }, [projectDir]);
       React.useEffect(() => { void loadSvd(); }, [loadSvd]);
       React.useEffect(() => { svdRef.current = svd; }, [svd]);
 
@@ -4236,7 +4232,7 @@ function ensureDebugStyleTag() {
                 ),
           ],
         ),
-        isEsp32 ? null : e(
+        e(
           TreeSection,
           {
             key: "svd",

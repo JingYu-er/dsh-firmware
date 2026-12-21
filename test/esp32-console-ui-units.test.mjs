@@ -14,12 +14,14 @@ function grab(name) {
   return client.slice(start, end + 2);
 }
 
-test("ESP32 调试台前端：按工程 provider 切换，不向 ESP32 请求 STM32 变量表与外设树", () => {
+test("ESP32 调试台前端：按工程 provider 切换，ESP32 使用独立 SVD 外设树且不请求 STM32 变量表", () => {
   assert.match(client, /function useConsoleProvider\(projectDir\)/u);
   assert.ok(client.includes('callApi("GET", "console/provider?projectDir="'));
   assert.ok(client.includes("const consoleProvider = useConsoleProvider(projectDir);"));
   assert.ok(client.includes("function Esp32ProjectCard("));
-  assert.ok(client.includes("isEsp32 ? null : e(\n          TreeSection,"));
+  assert.equal(client.includes("isEsp32 ? null : e(\n          TreeSection,"), false, "ESP32 调试台不再隐藏外设树");
+  assert.ok(client.includes("        e(\n          TreeSection,"), "外设树分区对 ESP32 同样渲染");
+  assert.equal(client.includes("ESP32 当前不使用 SVD 外设树"), false, "旧的无 SVD 提示已移除");
   assert.ok(client.includes('const openocdConfigKey = "dsh-stm32:esp32-openocd-config:" + projectDir;'));
   assert.ok(client.includes('const portKey = "dsh-stm32:esp32-flash-port:" + projectDir;'));
 });
