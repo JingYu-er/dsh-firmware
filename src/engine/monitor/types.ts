@@ -117,6 +117,8 @@ export interface MonitorTargetInfo {
 export interface MonitorOpenContext {
   projectDir: string;
   elfPath: string;
+  /** 符号来源（elf-dwarf / json-symbols）；由服务填入，后端可据此决定是否把 elfPath 交给调试器加载符号。 */
+  symbolProvider?: string;
   subprocess: SubprocessService;
   binDirs: readonly string[];
   /** 可选：显式 OpenOCD 配置路径（相对工程目录或绝对路径）；缺省按工程约定查找。 */

@@ -11,6 +11,8 @@ import { dirname } from "node:path";
 import { envWithBinDirs } from "../tool-env.js";
 import { resolveToolIn } from "../probe.js";
 import { runCapture } from "../subprocess-runner.js";
+import { resolveElfPath } from "../debug.js";
+import { inspectEsp32Project } from "../esp32/project.js";
 import type { MonitorScalarKind, MonitorSymbol, MonitorSymbolContext, MonitorSymbolImage, MonitorSymbolProvider } from "./types.js";
 
 interface ReadelfDie {
@@ -382,25 +384,54 @@ export function parseElfSymbolsFromReadelf(text: string, pointerSize: 4 | 8): Mo
   return found;
 }
 
-function elfHeader(elfPath: string): { pointerSize: 4 | 8; endian: "little" | "big" } {
-  const header = readFileSync(elfPath).subarray(0, 16);
+function elfHeader(elfPath: string): { pointerSize: 4 | 8; endian: "little" | "big"; machine: number } {
+  const header = readFileSync(elfPath).subarray(0, 20);
   if (header.length < 6 || header.subarray(0, 4).toString("latin1") !== "\u007fELF") {
     throw new Error("不是 ELF 文件：" + elfPath);
   }
   const pointerSize: 4 | 8 = header[4] === 2 ? 8 : 4;
   const endian: "little" | "big" = header[5] === 2 ? "big" : "little";
-  return { pointerSize, endian };
+  const machine = endian === "little" ? header.readUInt16LE(18) : header.readUInt16BE(18);
+  return { pointerSize, endian, machine };
 }
+
+/** ESP32 的 DWARF 会带出声明用的 0 地址/低地址符号；它们不可读，不能进入可选变量表。 */
+export function filterEsp32MonitorSymbols(symbols: readonly MonitorSymbol[]): MonitorSymbol[] {
+  return symbols.filter((symbol) => symbol.address >= 0x1000);
+}
+
+const ESP32_XTENSA_MACHINE = 94;
+const ESP32_RISCV_MACHINE = 243;
 
 export const elfDwarfProvider: MonitorSymbolProvider = {
   id: "elf-dwarf",
   label: "ELF / DWARF",
+  async locate(projectDir: string, _context: MonitorSymbolContext): Promise<string | null> {
+    const esp = inspectEsp32Project(projectDir);
+    if (esp.idfProject) {
+      const candidates = esp.artifacts.elf;
+      if (candidates.length === 0) return null;
+      if (esp.projectName !== null) {
+        const preferred = candidates.find((path) => path.endsWith("/" + esp.projectName + ".elf") || path.endsWith("\\" + esp.projectName + ".elf"));
+        if (preferred !== undefined) return preferred;
+      }
+      return candidates[0] ?? null;
+    }
+    return resolveElfPath(projectDir, {});
+  },
   async load(elfPath: string, context: MonitorSymbolContext): Promise<MonitorSymbolImage> {
     const info = statSync(elfPath);
     const header = elfHeader(elfPath);
+    const xtensa = header.machine === ESP32_XTENSA_MACHINE;
+    const riscv = header.machine === ESP32_RISCV_MACHINE;
+    const readelfCandidates = xtensa
+      ? ["xtensa-esp-elf-readelf", "xtensa-esp32-elf-readelf", "xtensa-esp32s3-elf-readelf", "xtensa-esp32s2-elf-readelf", "readelf", "llvm-readelf"]
+      : riscv
+        ? ["riscv32-esp-elf-readelf", "readelf", "llvm-readelf"]
+        : ["arm-none-eabi-readelf", "readelf", "llvm-readelf"];
     const readelf = await resolveToolIn(
       context.subprocess,
-      ["arm-none-eabi-readelf", "readelf", "llvm-readelf"],
+      readelfCandidates,
       context.binDirs,
       context.signal,
     );
@@ -419,7 +450,8 @@ export const elfDwarfProvider: MonitorSymbolProvider = {
       const detail = outcome.spawnError || outcome.stderr.trim() || outcome.stdout.trim() || "没有输出";
       throw new Error("readelf 解析失败：" + detail.slice(-400));
     }
-    const symbols = parseElfSymbolsFromReadelf(outcome.stdout, header.pointerSize);
+    const parsed = parseElfSymbolsFromReadelf(outcome.stdout, header.pointerSize);
+    const symbols = xtensa || riscv ? filterEsp32MonitorSymbols(parsed) : parsed;
     return {
       provider: "elf-dwarf",
       elfPath,

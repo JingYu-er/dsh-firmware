@@ -16,6 +16,7 @@ import {
   type Esp32OpenOcdConfig,
 } from "./debug.js";
 import { inspectEsp32Project } from "./project.js";
+import { esp32MonitorConflictMessage, isEsp32MonitorActive } from "../monitor/esp32-gdb.js";
 import {
   createWatchState,
   formatWatchDelta,
@@ -182,6 +183,17 @@ function isOpenOcdConfig(value: unknown): value is Esp32OpenOcdConfig {
 export async function esp32PanelStart(deps: Esp32PanelDeps, request: Record<string, unknown>): Promise<Esp32DebugSessionReport> {
   const engine = deps.engine ?? esp32DebugEngine;
   const projectDir = typeof request.projectDir === "string" ? request.projectDir.trim() : "";
+  if (isEsp32MonitorActive()) {
+    const conflict = esp32MonitorConflictMessage();
+    return {
+      ok: false, active: false, sessionId: "", owner: "", projectDir, target: "", architecture: "",
+      idfVersion: "", idfRoot: "", gdbPath: "", openocdPath: "", gdbPort: 0, port: 0, tclPort: 0,
+      remoteAttach: false, openocdActive: false, openocdPid: null, gdbPid: null, openocdArgs: [], openocdConfigFiles: [],
+      configSource: "", elfPath: "", startedAt: 0, idleTtlMs: 0, hardTtlMs: 0, remainingMs: 0, state: "stopped",
+      openocdLogTail: [], openocdStderrTail: [], gdbStderrTail: [], notes: [],
+      errors: [conflict], message: "未启动调试会话：" + conflict,
+    };
+  }
   if (!isEsp32ConsoleProject(projectDir)) {
     return {
       ok: false, active: false, sessionId: "", owner: "", projectDir: "", target: "", architecture: "",

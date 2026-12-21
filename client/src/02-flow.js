@@ -916,6 +916,14 @@ const FLOW_HEADER_H = 28;
       return 200;
     }
 
+    function readEsp32ConsoleOpenocdConfig(projectDir) {
+      try {
+        return String(window.localStorage.getItem("dsh-stm32:esp32-openocd-config:" + projectDir) ?? "").trim();
+      } catch (error) {
+        return "";
+      }
+    }
+
     function writeCanvasInterval(ms) {
       try {
         window.localStorage.setItem(CANVAS_INTERVAL_KEY, String(ms));
@@ -1669,6 +1677,10 @@ const FLOW_HEADER_H = 28;
       }
       const variableNodes = flow.nodes.filter((node) => node.type === "variable");
       const channelNodes = flow.nodes.filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
+      if (options?.disallowRtt === true) {
+        const rttNode = flow.nodes.find((node) => node.type === "rtt" || (FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0 && node.config?.source === "rtt"));
+        if (rttNode !== undefined) return "ESP32 不支持 RTT 数据源：请把「" + flowNodeTitle(rttNode) + "」换成串口、蓝牙或 WiFi";
+      }
       const tableNodes = flow.nodes.filter((node) => node.type === "table");
       const hasInject = flow.nodes.some((node) => node.type === "inject");
       const groupNode = flow.nodes.find((node) => node.type === "group");
@@ -2792,6 +2804,8 @@ const FLOW_HEADER_H = 28;
 
     function useMonitor(projectDir, flowOptions) {
       const unsupportedReason = typeof flowOptions?.unsupportedReason === "string" ? flowOptions.unsupportedReason : "";
+      const platform = flowOptions?.platform === "esp32" ? "esp32" : flowOptions?.platform === "pending" ? "pending" : "stm32";
+      const isEsp32 = platform === "esp32";
       const elfPath = typeof flowOptions?.elfPath === "string" ? flowOptions.elfPath.trim() : "";
       const provider = flowOptions?.provider === "json-symbols" ? "json-symbols" : "elf-dwarf";
       const configFile = typeof flowOptions?.configFile === "string" ? flowOptions.configFile.trim() : "";
@@ -2933,15 +2947,16 @@ const FLOW_HEADER_H = 28;
         const options = startOptions !== null && typeof startOptions === "object" ? startOptions : {};
         const useElfPath = typeof options.elfPath === "string" && options.elfPath.trim() !== "" ? options.elfPath.trim() : elfPath;
         const useProvider = options.provider === "json-symbols" ? "json-symbols" : provider;
-        const useBackend = options.backend === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl";
-        const useConfigFile = typeof options.configFile === "string" ? options.configFile.trim() : configFile;
+        const useBackend = isEsp32 ? "esp32-gdb" : options.backend === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl";
+        let useConfigFile = typeof options.configFile === "string" ? options.configFile.trim() : configFile;
+        if (isEsp32 && useConfigFile === "") useConfigFile = readEsp32ConsoleOpenocdConfig(projectDir);
         const optionSpeed = Number(options.adapterSpeed);
         const useAdapterSpeed = Number.isFinite(optionSpeed) && optionSpeed > 0 ? optionSpeed : adapterSpeed;
         const optionInterval = Number(options.intervalMs);
         const useIntervalMs = Number.isFinite(optionInterval) && optionInterval >= 50
           ? Math.min(60000, Math.round(optionInterval))
           : intervalRef.current;
-        const useMode = options.mode === "snapshot" ? "snapshot" : "direct";
+        const useMode = isEsp32 || options.mode === "snapshot" ? "snapshot" : "direct";
         const triggerModes = ["rising", "falling", "high", "low"];
         const useTrigger = options.trigger !== null && typeof options.trigger === "object"
           && triggerModes.indexOf(options.trigger.mode) >= 0
@@ -2991,9 +3006,10 @@ const FLOW_HEADER_H = 28;
         if (result.value.access !== undefined) setAccess(result.value.access);
         setPollKick((value) => value + 1);
         return true;
-      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason]);
+      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason, platform]);
       const testProbe = useCallback(async (options) => {
         if (unsupportedReason !== "") return { ok: false, message: unsupportedReason, target: "", elapsedMs: 0 };
+        if (isEsp32) return { ok: false, message: "ESP32 画布使用 OpenOCD + GDB 采样；请直接在调试台或流程里使用同一套 OpenOCD 配置。", target: "", elapsedMs: 0 };
         const opt = options !== null && typeof options === "object" ? options : {};
         const useElfPath = typeof opt.elfPath === "string" && opt.elfPath.trim() !== "" ? opt.elfPath.trim() : elfPath;
         const useBackend = opt.backend === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl";
@@ -3020,7 +3036,7 @@ const FLOW_HEADER_H = 28;
         return report !== null && typeof report === "object"
           ? report
           : { ok: false, message: "探针连接测试没有返回结果", target: "", elapsedMs: 0 };
-      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason]);
+      }, [projectDir, elfPath, configFile, adapterSpeed, unsupportedReason, platform]);
       const writeVariable = useCallback(async (variable, value) => {
         if (unsupportedReason !== "") return { ok: false, message: unsupportedReason };
         const result = await callApi("POST", "monitor/write", { variable, value });
@@ -3053,6 +3069,8 @@ const FLOW_HEADER_H = 28;
       return {
       projectDir: projectDir,
       unsupportedReason: unsupportedReason,
+      platform: platform,
+      esp32: isEsp32,
       image: image,
         status: status,
         access: access,
@@ -4870,6 +4888,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
 
     function FlowNodeCard(props) {
       const node = props.node;
+      const isEsp32 = props.esp32 === true;
       const catalog = FLOW_CATALOG[node.type];
       const state = props.state ?? null;
       const width = flowNodeWidth(node);
@@ -4951,11 +4970,11 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
         const configFile = typeof node.config?.configFile === "string" ? node.config.configFile.trim() : "";
         const accessPort = Number(node.config?.accessPort);
         const targetName = typeof node.config?.targetName === "string" ? node.config.targetName.trim() : "";
-        const backendLabel = node.config?.backend === "probe-rs-cli" ? "probe-rs CLI" : "OpenOCD Tcl";
-        const detail = configFile === "" ? "自动配置" : configFile.split(/[\\/]/u).pop();
+        const backendLabel = isEsp32 ? "OpenOCD + GDB" : node.config?.backend === "probe-rs-cli" ? "probe-rs CLI" : "OpenOCD Tcl";
+        const detail = configFile === "" ? (isEsp32 ? "沿用调试台配置" : "自动配置") : configFile.split(/[\\/]/u).pop();
         preview = e(
           "div",
-          { className: "d32-flow-node-preview", title: configFile === "" ? "自动使用工程 OpenOCD 配置" : configFile },
+          { className: "d32-flow-node-preview", title: configFile === "" ? (isEsp32 ? "沿用该工程调试台保存的 OpenOCD 配置" : "自动使用工程 OpenOCD 配置") : configFile },
           backendLabel + " · " + detail
             + (!sizeInfo.compact && Number.isFinite(speed) && speed > 0 ? " · " + String(Math.round(speed)) + " kHz" : "")
             + (!sizeInfo.compact && targetName !== "" ? " · " + targetName : (!sizeInfo.compact && Number.isInteger(accessPort) && accessPort > 0 ? " · AP" + String(accessPort) : "")),
@@ -4975,7 +4994,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
       } else if (node.type === "group") {
         const count = Array.isArray(node.config?.variables) ? node.config.variables.length : 0;
         const groupName = typeof node.config?.name === "string" && node.config.name.trim() !== "" ? node.config.name.trim() + " · " : "";
-        const modeTag = node.config?.mode === "snapshot" ? " · 快照" : "";
+        const modeTag = isEsp32 || node.config?.mode === "snapshot" ? " · 快照" : "";
         const triggerTag = ["rising", "falling", "high", "low"].indexOf(node.config?.triggerMode) >= 0 ? " · 触发" : "";
         preview = e(
           "div",
@@ -5448,6 +5467,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
     function FlowInspector(props) {
       const flow = props.flow;
       const selected = flow.selected;
+      const isEsp32 = props.monitor?.esp32 === true;
       const [groupFilter, setGroupFilter] = React.useState("");
       const [probeNotice, setProbeNotice] = React.useState(null);
       const [probeBusy, setProbeBusy] = React.useState(false);
@@ -5705,25 +5725,31 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             onSerialChanged: serialState.reload,
             projectDir: String(props.monitor.projectDir ?? ""),
             fixedSource: node.type,
+            hideRtt: isEsp32,
           }),
         ));
       } else if (node.type === "probe") {
         const speed = Number(config.adapterSpeed);
         const accessPort = Number(config.accessPort);
         const useProbeRsCli = config.backend === "probe-rs-cli";
-        fields.push(e(
-          "label",
-          { key: "probe-backend", className: "d32-flow-field" },
-          e("span", null, "内存后端"),
-          e("select", {
-            value: useProbeRsCli ? "probe-rs-cli" : "openocd-tcl",
-            onChange: (event) => updateConfig({ backend: event.target.value === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl" }),
-          },
-            e("option", { value: "openocd-tcl" }, "OpenOCD Tcl（默认）"),
-            e("option", { value: "probe-rs-cli" }, "probe-rs CLI（无需 OpenOCD）"),
-          ),
-        ));
-        if (!useProbeRsCli) {
+        if (isEsp32) {
+          fields.push(e("div", { key: "probe-backend", className: "d32-flow-hint" },
+            "ESP32 使用 OpenOCD + GDB 快照采样：每次读取会短暂暂停目标，读完自动恢复运行。"));
+        } else {
+          fields.push(e(
+            "label",
+            { key: "probe-backend", className: "d32-flow-field" },
+            e("span", null, "内存后端"),
+            e("select", {
+              value: useProbeRsCli ? "probe-rs-cli" : "openocd-tcl",
+              onChange: (event) => updateConfig({ backend: event.target.value === "probe-rs-cli" ? "probe-rs-cli" : "openocd-tcl" }),
+            },
+              e("option", { value: "openocd-tcl" }, "OpenOCD Tcl（默认）"),
+              e("option", { value: "probe-rs-cli" }, "probe-rs CLI（无需 OpenOCD）"),
+            ),
+          ));
+        }
+        if (isEsp32 || !useProbeRsCli) {
           fields.push(e(
             "label",
             { key: "configFile", className: "d32-flow-field" },
@@ -5731,7 +5757,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             e("input", {
               type: "text",
               value: typeof config.configFile === "string" ? config.configFile : "",
-              placeholder: "留空自动查找 openocd.cfg",
+              placeholder: isEsp32 ? "留空沿用调试台的 OpenOCD 配置" : "留空自动查找 openocd.cfg",
               onChange: (event) => updateConfig({ configFile: event.target.value }),
             }),
           ));
@@ -5753,7 +5779,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             },
           }),
         ));
-        if (!useProbeRsCli) fields.push(e(
+        if (!isEsp32 && !useProbeRsCli) fields.push(e(
           "label",
           { key: "accessPort", className: "d32-flow-field" },
           e("span", null, "访问端口 / AP 编号"),
@@ -5771,7 +5797,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             },
           }),
         ));
-        if (!useProbeRsCli) fields.push(e(
+        if (!isEsp32 && !useProbeRsCli) fields.push(e(
           "label",
           { key: "targetName", className: "d32-flow-field" },
           e("span", null, "目标核名称（可选）"),
@@ -5782,10 +5808,12 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             onChange: (event) => updateConfig({ targetName: event.target.value }),
           }),
         ));
-        fields.push(e("div", { key: "probe-note", className: "d32-flow-hint" }, useProbeRsCli
+        fields.push(e("div", { key: "probe-note", className: "d32-flow-hint" }, isEsp32
+          ? "当前后端：OpenOCD + GDB（ESP32）。OpenOCD 配置留空时沿用该工程调试台里保存的配置；每次采集会短暂暂停目标后恢复运行。"
+          : useProbeRsCli
           ? "当前后端：probe-rs CLI。复用 probe-rs 预检选的芯片，每次采样会重新 attach 目标，间隔建议 ≥ 500 ms；不支持无侵入读取、快照、写变量与多核目标。"
           : "当前后端：OpenOCD Tcl；配置路径相对程序目录解析，留空自动查找工程 openocd.cfg 与探针。多核目标优先按目标核名称选择，其次按访问端口匹配 target 的 AP 编号。"));
-        fields.push(e(
+        if (!isEsp32) fields.push(e(
           "div",
           { key: "probe-test", className: "d32-flow-inspector-actions" },
           e("button", {
@@ -5848,7 +5876,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             },
           }, targetBusy ? "查询中…" : "列出目标核"),
         ));
-        if (targetOptions.length > 0) {
+        if (!isEsp32 && targetOptions.length > 0) {
           fields.push(e(
             "div",
             { key: "probe-target-list", style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "6px" } },
@@ -5865,10 +5893,10 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             }, String(target.name) + (target.current === true ? " · 当前" : "") + (target.accessPort === null ? "" : " · AP" + String(target.accessPort)))),
           ));
         }
-        if (targetNotice !== "") {
+        if (!isEsp32 && targetNotice !== "") {
           fields.push(e("div", { key: "probe-target-notice", className: "d32-flow-hint" }, targetNotice));
         }
-        if (probeNotice !== null && probeNotice !== "") {
+        if (!isEsp32 && probeNotice !== null && probeNotice !== "") {
           fields.push(e("div", { key: "probe-result", className: "d32-flow-hint", style: { color: probeNotice.startsWith("连接失败") ? "var(--d32-err)" : "var(--d32-text-2)" } }, probeNotice));
         }
       } else if (node.type === "elf") {
@@ -5950,20 +5978,27 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
             onChange: (event) => updateConfig({ intervalMs: flowIntervalValue(event.target.value) }),
           }),
         ));
-        fields.push(e(
-          "label",
-          { key: "acquisitionMode", className: "d32-flow-field" },
-          e("span", null, "采集模式"),
-          e(
-            "select",
-            {
-              value: config.mode === "snapshot" ? "snapshot" : "direct",
-              onChange: (event) => updateConfig({ mode: event.target.value === "snapshot" ? "snapshot" : "direct" }),
-            },
-            e("option", { value: "direct" }, "直接读取（非侵入）"),
-            e("option", { value: "snapshot" }, "快照读取（短暂暂停目标）"),
-          ),
-        ));
+        fields.push(isEsp32
+          ? e(
+              "div",
+              { key: "acquisitionMode", className: "d32-flow-field" },
+              e("span", null, "采集模式"),
+              e("span", { className: "d32-flow-hint" }, "快照读取（每次读取短暂暂停目标，读完后恢复运行）"),
+            )
+          : e(
+              "label",
+              { key: "acquisitionMode", className: "d32-flow-field" },
+              e("span", null, "采集模式"),
+              e(
+                "select",
+                {
+                  value: config.mode === "snapshot" ? "snapshot" : "direct",
+                  onChange: (event) => updateConfig({ mode: event.target.value === "snapshot" ? "snapshot" : "direct" }),
+                },
+                e("option", { value: "direct" }, "直接读取（非侵入）"),
+                e("option", { value: "snapshot" }, "快照读取（短暂暂停目标）"),
+              ),
+            ));
         const triggerMode = ["rising", "falling", "high", "low"].indexOf(config.triggerMode) >= 0 ? config.triggerMode : "off";
         fields.push(e(
           "label",
@@ -6086,8 +6121,10 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
               + (liveCurrent === null ? "" : " 当前触发变量值：" + String(liveCurrent)),
           ));
         }
-        if (config.mode === "snapshot") {
-          fields.push(e("div", { key: "snapshot-note", className: "d32-flow-hint" }, "快照读取会在每次采样时短暂 halt 目标、批量读取后 resume；不复用 ST 的 Snapshot FW，也不需要 Header 地址。"));
+        if (isEsp32 || config.mode === "snapshot") {
+          fields.push(e("div", { key: "snapshot-note", className: "d32-flow-hint" }, isEsp32
+            ? "ESP32 固定使用快照读取：每次采样会短暂暂停目标，通过 GDB 批量读取后恢复运行。"
+            : "快照读取会在每次采样时短暂 halt 目标、批量读取后 resume；不复用 ST 的 Snapshot FW，也不需要 Header 地址。"));
         }
         fields.push(e(
           "div",
@@ -6692,6 +6729,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
     function FlowSidebar(props) {
       const monitor = props.monitor;
       const flow = props.flow;
+      const isEsp32 = monitor.esp32 === true;
       const channelRuntime = props.channelRuntime ?? null;
       const status = monitor.status ?? null;
       const image = monitor.image ?? null;
@@ -6773,7 +6811,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           setNotice("正在编辑模块定义。返回主流程后才能运行采样。");
           return;
         }
-        const problem = flowValidate(flow.flow, image, { allowUnresolvedVariables: monitor.unsupportedReason !== "" });
+        const problem = flowValidate(flow.flow, image, { allowUnresolvedVariables: monitor.unsupportedReason !== "", disallowRtt: isEsp32 });
         if (problem !== "") {
           setNotice(problem);
           return;
@@ -6799,7 +6837,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
         if (channelRuntime !== null && hasSources) {
           channelRuntime.start();
           if (monitorUnavailable && variables.length > 0) {
-            setNotice("ESP32 变量监视尚未接入：已跳过变量读取，仅采集通道数据；串口、运算与曲线仍可使用。");
+            setNotice("Monitor 变量监视暂不可用：已跳过变量读取，仅采集通道数据；通道、运算与曲线仍可使用。");
           } else if (variables.length === 0) setNotice("通道数据源已启动，采样来自数据源节点。");
         }
         setBusy(false);
@@ -7005,7 +7043,12 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           "div",
           { className: "d32-flow-palette-tree", role: "tree", "aria-label": "节点库分类" },
           FLOW_PALETTE_GROUPS.map((sourceGroup) => {
-            const group = { id: sourceGroup.id, label: sourceGroup.label, types: editingDefinitionId === "" ? sourceGroup.types : sourceGroup.types.filter((type) => FLOW_DEFINITION_TYPES.indexOf(type) >= 0) };
+            const group = {
+              id: sourceGroup.id,
+              label: sourceGroup.label,
+              types: (editingDefinitionId === "" ? sourceGroup.types : sourceGroup.types.filter((type) => FLOW_DEFINITION_TYPES.indexOf(type) >= 0))
+                .filter((type) => !(isEsp32 && type === "rtt")),
+            };
             if (group.types.length === 0) return null;
             const open = paletteOpen[group.id] !== false;
             return e(

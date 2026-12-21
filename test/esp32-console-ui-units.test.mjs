@@ -99,7 +99,7 @@ test("ESP32 调试台前端：寄存器解析兼容 Xtensa 的 a0/a1/sp/pc，不
   assert.equal(client.includes("ARM 目标才有 xPSR"), false);
 });
 
-test("ESP32 画布：变量监视明确降级，但混合流程仍启动其中的通道数据源", () => {
+test("ESP32 画布：变量监视接 esp32-gdb 快照，保留降级路径与混合流程通道采集", () => {
   assert.ok(client.includes("function flowValidate(flow, image, options)"));
   assert.ok(client.includes("allowUnresolvedVariables: monitor.unsupportedReason !== \"\""));
   assert.ok(client.includes("const monitorUnavailable = monitor.unsupportedReason !== \"\";"));
@@ -109,4 +109,16 @@ test("ESP32 画布：变量监视明确降级，但混合流程仍启动其中�
   assert.ok(client.includes("monitor.unsupportedReason !== \"\" ? \"变量不可用\""));
   assert.equal(client.split("setError(unsupportedReason);").length - 1, 2, "只有显式 startWith/action 才提示变量不可用，符号加载 effect 不再常驻红色错误");
   assert.ok(client.includes("if (unsupportedReason !== \"\") {\n          setError(unsupportedReason);"), "直接调用 startWith 仍应拒绝且提示 ESP32 变量不可用");
+  assert.ok(!client.includes("ESP32 变量监视尚未接入"), "ESP32 不再被固定标为变量不可用");
+  assert.ok(client.includes("platform: consoleProvider.id") && client.includes("platform: platform"), "画布 Monitor 接收工程 provider 并回传给界面");
+  assert.ok(client.includes("readEsp32ConsoleOpenocdConfig(projectDir)") && client.includes("dsh-stm32:esp32-openocd-config:"), "OpenOCD 配置留空时复用调试台按工程保存的配置");
+  assert.ok(client.includes("const useMode = isEsp32 || options.mode === \"snapshot\" ? \"snapshot\" : \"direct\";"), "ESP32 固定走快照模式");
+  assert.ok(client.includes("disallowRtt: isEsp32") && client.includes(".filter((type) => !(isEsp32 && type === \"rtt\"))"), "ESP32 不提供 RTT 数据源，调色板和运行前校验都拦住");
+  assert.ok(client.includes("hideRtt: consoleProvider.id === \"esp32\"") && client.includes("hideRtt ? null : e(\"option\", { value: \"rtt\" }, \"RTT\")"), "通道配置对 ESP32 隐藏 RTT 选项");
+  assert.ok(client.includes("ESP32 使用 OpenOCD + GDB 快照采样") && client.includes("每次读取会短暂暂停目标"), "画布探针节点对 ESP32 显示快照采集说明，不展示 STM32 后端选项");
+  assert.ok(client.includes('isEsp32 ? "OpenOCD + GDB" : node.config?.backend === "probe-rs-cli" ? "probe-rs CLI" : "OpenOCD Tcl"'), "ESP32 探针节点摘要显示 OpenOCD + GDB，不沿用 STM32 的 Tcl 标签");
+  assert.ok(client.includes('isEsp32 ? "沿用调试台配置" : "自动配置"'), "ESP32 探针节点摘要说明沿用调试台配置");
+  assert.ok(client.includes('const modeTag = isEsp32 || node.config?.mode === "snapshot" ? " · 快照" : ""'), "ESP32 变量组节点摘要标记快照模式");
+  assert.ok(client.includes("const isEsp32Monitor = monitor.esp32 === true;") && client.includes("esp32: isEsp32Monitor"), "画布节点接收 ESP32 平台标记");
+  assert.ok(client.includes('isEsp32Monitor ? "快照读取 · 每次读取短暂暂停目标"'), "ESP32 画布空闲页脚也显示快照读取，不写非侵入读取");
 });

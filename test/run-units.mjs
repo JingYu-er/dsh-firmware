@@ -45,6 +45,7 @@ const suites = [
   "esp32-target-facts-units.test.mjs",
   "esp32-debug-units.test.mjs",
   "esp32-debug-console-units.test.mjs",
+  "esp32-monitor-units.test.mjs",
   "esp32-console-ui-units.test.mjs",
   "esp32-project-ops-units.test.mjs",
   "esp32-observability-units.test.mjs",

@@ -22,6 +22,7 @@ import { jsonSymbolsProvider } from "./json-symbols.js";
 import { classifyMonitorError } from "./errors.js";
 import { MONITOR_OWNER, openOcdTclBackend } from "./openocd.js";
 import { probeRsCliBackend } from "./probe-rs-cli.js";
+import { ESP32_MONITOR_BACKEND_ID, esp32GdbBackend } from "./esp32-gdb.js";
 import {
   createMonitorRecorder,
   listMonitorRecordings,
@@ -48,6 +49,9 @@ import type {
 
 /** 按后端实际能力返回标志：probe-rs CLI 每次 read 会重新 attach，不能声称无侵入/快照/写入/多核。 */
 export function monitorCapabilities(backend: string, mode: "direct" | "snapshot") {
+  if (backend === ESP32_MONITOR_BACKEND_ID) {
+    return { nonIntrusive: false, write: true, trigger: true, snapshot: true, multiCore: false };
+  }
   const openOcd = backend === "openocd-tcl";
   return {
     nonIntrusive: openOcd && mode === "direct",
@@ -230,6 +234,7 @@ export class MonitorService {
     if (getMonitorSymbolProvider(jsonSymbolsProvider.id) === undefined) registerMonitorSymbolProvider(jsonSymbolsProvider);
     if (getMonitorBackend(openOcdTclBackend.id) === undefined) registerMonitorBackend(openOcdTclBackend);
     if (getMonitorBackend(probeRsCliBackend.id) === undefined) registerMonitorBackend(probeRsCliBackend);
+    if (getMonitorBackend(esp32GdbBackend.id) === undefined) registerMonitorBackend(esp32GdbBackend);
   }
 
   configure(subprocess: SubprocessService, binDirs: readonly string[]): void {
@@ -492,7 +497,7 @@ export class MonitorService {
     const missing = wanted.filter((id) => !selectable.some((symbol) => symbol.id === id));
     if (missing.length > 0) return this.failStart(projectDir, "变量不可采样或不在当前 ELF：" + missing.join("、"));
     const intervalMs = Math.min(MAX_INTERVAL_MS, Math.max(MIN_INTERVAL_MS, Math.round(Number(request.intervalMs ?? 200) || 200)));
-    const mode: MonitorAcquisitionMode = request.mode === "snapshot" ? "snapshot" : "direct";
+    let mode: MonitorAcquisitionMode = request.mode === "snapshot" ? "snapshot" : "direct";
     let trigger: MonitorTrigger | null = null;
     if (request.trigger !== undefined && request.trigger !== null) {
       const raw = request.trigger;
@@ -536,6 +541,7 @@ export class MonitorService {
     const backendId = request.backend ?? "openocd-tcl";
     const backend = getMonitorBackend(backendId);
     if (backend === undefined) return this.failStart(projectDir, "没有注册 Monitor 内存后端：" + backendId);
+    if (backendId === ESP32_MONITOR_BACKEND_ID) mode = "snapshot";
 
     let connection: MonitorConnection | null = null;
     let reopen: (() => Promise<MonitorConnection>) | null = null;
@@ -547,6 +553,7 @@ export class MonitorService {
       const openContext = {
         projectDir,
         elfPath: image.elfPath,
+        symbolProvider: image.provider,
         subprocess: this.configuredSubprocess,
         binDirs: this.configuredBinDirs,
         ...(configFile === "" ? {} : { configFile }),
@@ -591,6 +598,8 @@ export class MonitorService {
       lastError: "",
       note: trigger !== null
         ? "Monitor 已就绪，等待触发"
+        : backendId === ESP32_MONITOR_BACKEND_ID
+          ? "ESP32 Monitor 已开始采样（每次读取短暂暂停目标，读完后恢复运行）"
         : mode === "snapshot"
           ? "Monitor 已开始快照采集（读取时短暂暂停目标）"
           : "Monitor 已开始采集（非侵入读取，不暂停目标）",
@@ -1124,6 +1133,12 @@ export class MonitorService {
         : "部分变量解码失败：" + firstError;
       this.consecutiveErrors = 0;
     } catch (error) {
+      /* stop() 会先改 runtime.state 再关连接。正在读内存的旧 tick 随后可能收到“会话已关闭”，
+         这不是新的读取错误，不能在已经停止后重新写回 lastError / 自动重连。 */
+      if (runtime.state !== "running") {
+        runtime.reconnecting = false;
+        return;
+      }
       this.consecutiveErrors += 1;
       const message = errorMessage(error);
       const info = classifyMonitorError(message);

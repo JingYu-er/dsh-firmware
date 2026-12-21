@@ -2349,6 +2349,7 @@ function CanvasDashboardPlaceModal(props) {
 
 function CanvasPage(props) {
       const monitor = props.monitor;
+      const isEsp32Monitor = monitor.esp32 === true;
       const flow = props.flow;
       const flowDefinitions = Array.isArray(flow.flow.definitions) ? flow.flow.definitions : [];
       const image = monitor.image ?? null;
@@ -3241,6 +3242,7 @@ function CanvasPage(props) {
               flow.flow.nodes.map((node) => e(FlowNodeCard, {
                 key: node.id,
                 node: node,
+                esp32: isEsp32Monitor,
                 definitions: flowDefinitions,
                 selected: (flow.selected !== null && flow.selected.kind === "node" && flow.selected.id === node.id)
                   || multiSelected.indexOf(node.id) >= 0,
@@ -3343,7 +3345,7 @@ function CanvasPage(props) {
                   : "")
               : channelRunning
                 ? (channelPaused ? "通道采集已暂停" : "通道采集") + " · 采样来自数据源节点"
-                : hasChannelFlow ? "通道流程未运行" : "非侵入读取 · 不暂停目标")
+                : hasChannelFlow ? "通道流程未运行" : isEsp32Monitor ? "快照读取 · 每次读取短暂暂停目标" : "非侵入读取 · 不暂停目标")
             + " · 空白拖拽平移 · 滚轮缩放 · Delete 删除选中"),
         ),
         flowMenu === null

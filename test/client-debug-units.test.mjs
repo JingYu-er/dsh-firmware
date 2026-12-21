@@ -2904,7 +2904,11 @@ test("S458：混合采样按时间戳线性对齐，客户端拆分后仍拼成�
   const merge = client.slice(client.indexOf("function flowMergeChannelSamples("), client.indexOf("function useFlowChannelSources("));
   assert.ok(merge.includes("按真实时间戳线性插值") && merge.includes("const ratio = (at - prevAt) / (nextAt - prevAt)"), "通道样本按时间戳做线性插值");
   assert.ok(merge.includes("a + (b - a) * ratio"), "插值结果按前后样本线性计算");
-  assert.ok(client.includes("const useBackend = options.backend === \"probe-rs-cli\" ? \"probe-rs-cli\" : \"openocd-tcl\";"), "流程开始请求传递 Monitor 内存后端");
+  assert.ok(
+    client.includes("const useBackend = isEsp32 ? \"esp32-gdb\" : options.backend === \"probe-rs-cli\" ? \"probe-rs-cli\" : \"openocd-tcl\";")
+      && client.includes("const useMode = isEsp32 || options.mode === \"snapshot\" ? \"snapshot\" : \"direct\";"),
+    "流程开始请求传递 Monitor 内存后端；ESP32 固定走 OpenOCD+GDB 快照",
+  );
   assert.ok(client.includes('useProbeRsCli ? "probe-rs-cli" : "openocd-tcl"') && client.includes("当前后端：probe-rs CLI"), "探针节点可选择 probe-rs CLI 并显示能力提示");
   const parts = readdirSync(new URL("../client/src", import.meta.url)).filter((name) => name.endsWith(".js"));
   assert.ok(parts.includes("02-flow.js") && parts.includes("03-canvas-dashboard.js") && parts.includes("04-debug-console.js"), "客户端源码按职责拆分");

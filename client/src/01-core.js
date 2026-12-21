@@ -7766,6 +7766,7 @@ function ensureDebugStyleTag() {
     }
     function WaveConfig(props) {
       const cfg = props.cfg;
+      const hideRtt = props.hideRtt === true;
       const serial = props.serial ?? null;
       const open = serial !== null && serial.open === true;
       const [ports, setPorts] = useState([]);
@@ -8026,9 +8027,9 @@ function ensureDebugStyleTag() {
       };
       /* 选到 RTT 时对一次服务端状态：换窗口或别处开过，面板不该显示成没开。 */
       useEffect(() => {
-        if (cfg.source !== "rtt") return;
+        if (cfg.source !== "rtt" || hideRtt) return;
         refreshRtt();
-      }, [cfg.source]);
+      }, [cfg.source, hideRtt]);
       // 插拔设备不一定发生在面板打开时：窗口重新获得焦点、或页签切回来时再扫一次。
       useEffect(() => {
         const rescan = () => {
@@ -8101,8 +8102,11 @@ function ensureDebugStyleTag() {
         );
       const baudOptions = WAVE_BAUDS.map((value) => String(value));
       const fixedSource = ["serial", "bt", "wifi", "rtt"].indexOf(props.fixedSource) >= 0 ? props.fixedSource : "";
-      const source = fixedSource !== "" ? fixedSource : (cfg.source === "rtt" ? "rtt" : cfg.source === "bt" ? "bt" : cfg.source === "wifi" ? "wifi" : "serial");
+      const source = fixedSource !== "" ? fixedSource : (cfg.source === "rtt" && !hideRtt ? "rtt" : cfg.source === "bt" ? "bt" : cfg.source === "wifi" ? "wifi" : "serial");
       const btMode = cfg.btMode === "ble" ? "ble" : "spp";
+      useEffect(() => {
+        if (hideRtt && fixedSource === "" && cfg.source === "rtt") patch({ source: "serial" });
+      }, [hideRtt, fixedSource, cfg.source]);
       /* BLE 状态回收（S366）：刷新页面后还连着时，按钮应该直接是「断开」。 */
       useEffect(() => {
         if (cfg.source !== "bt" || btMode !== "ble") return;
@@ -8404,12 +8408,12 @@ function ensureDebugStyleTag() {
                   className: "d32-wave-select",
                   value: source,
                   onChange: (event) => patch({ source: event.target.value }),
-                  title: "数据从哪来：串口 / 蓝牙（SPP 或 BLE）/ RTT",
+                  title: hideRtt ? "数据从哪来：串口 / 蓝牙（SPP 或 BLE）/ WiFi" : "数据从哪来：串口 / 蓝牙（SPP 或 BLE）/ RTT",
                 },
                 e("option", { value: "serial" }, "串口"),
                 e("option", { value: "bt" }, "蓝牙（SPP / BLE）"),
                 e("option", { value: "wifi" }, "WiFi"),
-                e("option", { value: "rtt" }, "RTT"),
+                hideRtt ? null : e("option", { value: "rtt" }, "RTT"),
               ),
           ...(source === "rtt" ? rttRows : source === "bt" ? btRows : source === "wifi" ? wifiRows : serialRows),
           /* 串口那边的提示（端口计数、参数错误）在 RTT 下不成立，跟着串口行一起收起来（S311）。 */
@@ -11275,11 +11279,10 @@ function waveRobustRange(rows, channelCount) {
       });
         const flow = useFlow(projectDir);
         const flowConfig = flowMonitorConfig(flow.flow);
-        const monitor = useMonitor(projectDir, consoleProvider.id === "esp32"
-          ? Object.assign({}, flowConfig, { unsupportedReason: "ESP32 变量监视尚未接入调试台；普通串口通道、运算与曲线仍可使用。" })
-          : consoleProvider.id === "pending"
-            ? Object.assign({}, flowConfig, { unsupportedReason: "正在识别工程类型，稍候再运行采样。" })
-            : flowConfig);
+        const monitor = useMonitor(projectDir, Object.assign({}, flowConfig, {
+          platform: consoleProvider.id,
+          ...(consoleProvider.id === "pending" ? { unsupportedReason: "正在识别工程类型，稍候再运行采样。" } : {}),
+        }));
         const [flowChannelRunning, setFlowChannelRunning] = React.useState(false);
         const [flowChannelPaused, setFlowChannelPaused] = React.useState(false);
         const flowChannelCollecting = activity === "canvas" && flowChannelRunning && !flowChannelPaused;
@@ -11652,6 +11655,7 @@ function waveRobustRange(rows, channelCount) {
               setCfg: updateWaveCfg,
               serial: serialState.serial,
               onSerialChanged: serialState.reload,
+              hideRtt: consoleProvider.id === "esp32",
               footer: e(WaveChannelList, {
                 key: "channels",
                 count: wave.channelCount,

@@ -18,6 +18,7 @@ import type {
   Esp32DebugSessionReport,
   Esp32OpenOcdConfig,
 } from "../engine/esp32/debug.js";
+import { esp32MonitorConflictMessage, isEsp32MonitorActive } from "../engine/monitor/esp32-gdb.js";
 
 export const ESP32_DEBUG_SESSION_TOOL = "esp32_debug_session";
 export const ESP32_DEBUG_EVAL_TOOL = "esp32_debug_eval";
@@ -155,6 +156,19 @@ function sessionTool(ctx: DshContext): ToolDefinition {
         return { message: report.message, report };
       }
       const projectDir = await projectDirFor(ctx, args.projectDir, exec);
+      if (isEsp32MonitorActive()) {
+        const conflict = esp32MonitorConflictMessage();
+        const report: Esp32DebugSessionReport = {
+          ok: false, active: false, sessionId: "", owner: "", projectDir, target: args.target ?? "",
+          architecture: "", idfVersion: "", idfRoot: "", gdbPath: "", openocdPath: "", gdbPort: 0, port: 0, tclPort: 0,
+          remoteAttach: args.attach === true, openocdActive: false, openocdPid: null, gdbPid: null,
+          openocdArgs: [], openocdConfigFiles: [], configSource: "", elfPath: "",
+          startedAt: 0, idleTtlMs: 0, hardTtlMs: 0, remainingMs: 0, state: "unknown",
+          openocdLogTail: [], openocdStderrTail: [], gdbStderrTail: [], notes: [],
+          errors: [conflict], message: "未启动 ESP32 调试会话：" + conflict,
+        };
+        return { message: report.message, report };
+      }
       const launch = await resolveEsp32DebugLaunch(ctx.subprocess, {
         projectDir,
         ...(args.target === undefined ? {} : { target: args.target }),

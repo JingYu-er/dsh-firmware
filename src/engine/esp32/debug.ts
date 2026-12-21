@@ -766,7 +766,7 @@ export function validateEsp32DebugCommand(raw: string, mode: Esp32DebugCommandMo
     if (/^-(?:data-evaluate-expression|data-list-register-names|data-list-register-values|data-read-memory-bytes|data-list-register-values|stack-list-frames|stack-list-locals|stack-list-arguments|stack-info-frame|stack-info-depth|thread-info|break-list|file-list-exec-source-files)\b/u.test(command)
       || /^-stack-select-frame\s+\d+$/u.test(command)
       || /^-thread-select\s+\d+$/u.test(command)
-      || /^-data-write-memory-bytes\s+0x[0-9a-fA-F]+\s+(?:[0-9a-fA-F]{2}(?:\s+[0-9a-fA-F]{2})*)(?:\s+\d+)?$/u.test(command)
+      || /^-data-write-memory-bytes\s+0x[0-9a-fA-F]+\s+(?:"(?:[0-9a-fA-F]{2})+"|[0-9a-fA-F]{2}(?:\s+[0-9a-fA-F]{2})*)(?:\s+\d+)?$/u.test(command)
       || /^-break-(?:insert|delete|enable|disable|list|watch)\b/u.test(command)) {
       return { ok: true, value: { command, mode: "mi", action: "mi" } };
     }
