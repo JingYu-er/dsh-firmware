@@ -39,9 +39,10 @@ test("ESP32 调试台前端：BuildCard 把可选 OpenOCD 板级配置与烧录�
   assert.ok(client.includes('scanningPorts ? "扫描中…" : "刷新串口"'), "可重新扫描串口");
   assert.ok(client.includes('"烧录串口（ESP32 串口烧录，走 ROM bootloader）"'), "烧录串口选择与 OpenOCD 调试配置明确分开");
   assert.ok(client.includes('const esp32FlashDone = path === "flash" && isEsp32 && report.ok === true;'), "只对成功的 ESP32 串口烧录收口提示");
-  assert.ok(client.includes('setNote(esp32FlashDone ? "烧录完成" : report.message);'), "烧录成功只显示「烧录完成」，失败仍显示完整报告");
-  assert.ok(client.includes("esp32Flashed || portsNote === \"\" ? null : e("), "烧录成功后收起预选说明");
-  assert.ok(client.includes('color: esp32Flashed ? "var(--d32-ok)" : undefined'), "烧录完成用成功色显示");
+  assert.ok(client.includes('const esp32BuildDone = path === "build" && isEsp32 && report.ok === true;'), "只对成功的 ESP32 构建收口提示");
+  assert.ok(client.includes('setNote(esp32Success ? (esp32BuildDone ? "ESP32 构建成功" : "烧录完成") : report.message);'), "构建成功只显示「ESP32 构建成功」，烧录仍显示「烧录完成」，失败仍显示完整报告");
+  assert.ok(client.includes("esp32ConciseDone || portsNote === \"\" ? null : e("), "成功后收起预选说明");
+  assert.ok(client.includes('color: esp32ConciseDone ? "var(--d32-ok)" : undefined'), "构建与烧录成功用成功色显示");
   const card = client.slice(client.indexOf("function BuildCard("), client.indexOf("/** .ioc 与生成代码是否同步"));
   assert.ok(card.includes("e(D32Select, {"), "烧录串口用自绘深色下拉，不再用原生 select");
   assert.equal(card.includes('e("select", {'), false, "BuildCard 里不能留 Windows 原生白底下拉");

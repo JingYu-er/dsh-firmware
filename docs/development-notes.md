@@ -1,5 +1,13 @@
 # 开发笔记（原 README）
 
+## 2026-12-21：ESP32 构建成功只保留一句提示（S504）
+
+用户截图指出 ESP32 构建结果仍把 target、耗时、工程一致性、产物大小整段铺在调试台，要求直接写「ESP32 构建成功」即可。`BuildCard.run` 此前只对成功的 ESP32 串口烧录做单行收口（`esp32FlashDone` → 「烧录完成」），构建成功仍把服务端完整 `report.message` 放进 `note`。
+
+改法：新增 `const esp32BuildDone = path === "build" && isEsp32 && report.ok === true;`，与 `esp32FlashDone` 合并为 `esp32Success`；成功时 `setNote(esp32BuildDone ? "ESP32 构建成功" : "烧录完成")`，失败时仍使用完整 `report.message` 与 `errors.slice(0, 5)`。将原 `esp32Flashed` 状态重命名为 `esp32ConciseDone`，同一成功色（`var(--d32-ok)`）与收起预选说明逻辑用于构建和烧录；改串口、点击调试会复位单行成功状态。服务端 `src/tools/esp32.ts` 的报告内容未改，诊断、一致性和产物证据仍在报告里供排查。
+
+验证：`npm run build`；`node --test test/esp32-console-ui-units.test.mjs` **5 pass / 0 fail**（断言更新为构建成功单行提示、烧录仍「烧录完成」、失败保留完整报告与成功色）；全量 `npm test` **1699 pass / 0 fail**；`npm run test:size` **2707.1 KB**（上限 3906.3 KB）通过；`npm run test:pack` 全部通过。
+
 ## 2026-12-21：ESP32 调试台补上官方 SVD 外设树（S503）
 
 用户指出「esp32的调试中好像还少了个设备树」。核对后确认缺的是 STM32 调试页的「外设树」：`client/src/01-core.js` 的 `loadSvd` 对 `isEsp32` 直接返回，`TreeSection` 用 `isEsp32 ? null : e(...)` 隐藏，`src/engine/web-api.ts` 的 `/svd/tree` 也对 ESP32 返回 404。这是为免 ESP32 误用 ST 的 F1 SVD 而先做的显式禁用，不是遗漏渲染。
