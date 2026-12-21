@@ -9,6 +9,7 @@ import { createBuiltinProviderRegistry, detectEsp32Project, detectStm32Project, 
 import { findEspIdf, isEspIdfRoot, mergedEnvironment, esp32CacheRoot } from "../lib/engine/esp32/environment.js";
 import { parseEsptoolInfo, normalizeEsp32Targets, writeBoardFacts, readBoardFacts, clearEsp32Cache, writeIdfCatalog, readIdfCatalog, formatBoardFacts } from "../lib/engine/esp32/facts.js";
 import { inspectEsp32Project, parseEspBuildDiagnostics, outputTail } from "../lib/engine/esp32/project.js";
+import { readProjectMarker, readWorkspaceIndex, scanWorkspaceProjects } from "../lib/engine/project-conf.js";
 import { esp32ToolDefinitions } from "../lib/tools/esp32.js";
 
 const esptoolFixture = `
@@ -179,4 +180,82 @@ test("ESP32 工具定义名称唯一、schema 闭合并具备通用输出渲染�
     assert.deepEqual(rendered, [{ type: "text", text: "hello" }]);
   }
   assert.deepEqual(esp32ToolDefinitions(ctx).map((tool) => tool.name), defs.map((tool) => tool.name));
+});
+
+test("esp32_project_create 成功后写工程清单并登记工作区，调试台工程下拉才扫得到（S490）", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "dsh-esp32-create-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const idfRoot = join(base, "idf");
+  const envRoot = join(base, "idf-python-env");
+  mkdirSync(join(idfRoot, "tools", "idf_py_actions"), { recursive: true });
+  writeFileSync(join(idfRoot, "tools", "idf.py"), "# fake idf.py fixture\n");
+  writeFileSync(join(idfRoot, "export.ps1"), "# fake export.ps1 fixture\n");
+  writeFileSync(
+    join(idfRoot, "tools", "idf_py_actions", "constants.py"),
+    'SUPPORTED_TARGETS = ["esp32"]\nPREVIEW_TARGETS = []\n',
+  );
+  mkdirSync(join(envRoot, "Scripts"), { recursive: true });
+  writeFileSync(join(envRoot, "Scripts", "python.exe"), "");
+
+  const projectDir = join(base, "esp32-demo");
+  const spawns = [];
+  const subprocess = {
+    async resolveExecutable(command) { return command; },
+    spawn(spec) {
+      spawns.push(spec);
+      let stdout = "";
+      let stderr = "";
+      let exitCode = 0;
+      if (spec.argv.some((arg) => String(arg).toLowerCase().includes("powershell"))) {
+        stdout = JSON.stringify({ IDF_PATH: idfRoot, IDF_PYTHON_ENV_PATH: envRoot, PATH: "" });
+      } else {
+        const args = spec.argv.slice(2);
+        if (args[0] === "create-project") {
+          const at = args.indexOf("-p") + 1;
+          const targetDir = at > 0 ? args[at] : projectDir;
+          const name = args[args.length - 1] ?? "esp32-demo";
+          mkdirSync(join(targetDir, "main"), { recursive: true });
+          writeFileSync(
+            join(targetDir, "CMakeLists.txt"),
+            "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(" + name + ")\n",
+          );
+          writeFileSync(join(targetDir, "main", "CMakeLists.txt"), 'idf_component_register(SRCS "main.c")\n');
+          writeFileSync(join(targetDir, "main", "main.c"), "void app_main(void) {}\n");
+        } else if (args[0] === "set-target") {
+          writeFileSync(join(projectDir, "sdkconfig"), 'CONFIG_IDF_TARGET="' + String(args[1]) + '"\n');
+        } else {
+          exitCode = 1;
+          stderr = "unexpected idf.py args: " + args.join(" ");
+        }
+      }
+      return {
+        done: Promise.resolve({ exitCode, signal: null }),
+        collected: {
+          stdout: { readFrom: () => ({ text: stdout, lossy: false, nextOffset: stdout.length }) },
+          stderr: { readFrom: () => ({ text: stderr, lossy: false, nextOffset: stderr.length }) },
+        },
+        waitForExit: async () => ({ exitCode, signal: null }),
+      };
+    },
+  };
+  const ctx = {
+    tools: { register() {} },
+    subprocess,
+    get() {},
+    workingDirectory: { ensure: async () => base },
+  };
+  const tool = esp32ToolDefinitions(ctx).find((item) => item.name === "esp32_project_create");
+  assert.ok(tool);
+  const out = await tool.execute(
+    { projectDir, name: "esp32-demo", target: "esp32", flashSize: "4MB", idfPath: idfRoot },
+    { signal: new AbortController().signal },
+  );
+  assert.equal(out.report.ok, true, out.message);
+  assert.ok(spawns.some((spec) => spec.argv.slice(2)[0] === "create-project"), "应调用官方 create-project");
+  assert.ok(spawns.some((spec) => spec.argv.slice(2)[0] === "set-target"), "应调用官方 set-target");
+  const marker = readProjectMarker(projectDir);
+  assert.ok(marker, "建完必须留下插件工程清单，工程选择器只认它");
+  assert.equal(marker.name, "esp32-demo");
+  assert.deepEqual(scanWorkspaceProjects(base).map((item) => item.name), ["esp32-demo"], "工作区扫描应立刻发现新工程");
+  assert.ok(readWorkspaceIndex(base).projects.some((item) => item.name === "esp32-demo"), "也应写进工作区索引");
 });

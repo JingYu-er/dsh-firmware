@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import type { DshContext, JsonSchema, SubprocessService, ToolDefinition, ToolExec, ToolOutput, WorkingDirectoryService } from "../types.js";
 import { runCapture } from "../engine/subprocess-runner.js";
 import { closeSerial, openSerial, readSerial, setSerialSignals } from "../engine/serial.js";
+import { ensureProjectMarker, registerWorkspaceProject } from "../engine/project-conf.js";
 import {
   clearEsp32Cache,
   formatBoardFacts,
@@ -548,6 +549,12 @@ function esp32ProjectCreateTool(ctx: DshContext): ToolDefinition {
     const configured = await runIdfPy(ctx.subprocess, resolved.location, resolved.env, [...previewFlags, "set-target", target], { cwd: projectDir, timeoutMs: 240_000, signal: exec.signal });
     const info = inspectEsp32Project(projectDir);
     const ok = configured.exitCode === 0 && info.idfProject && info.target === target;
+    if (ok) {
+      /* 工程选择器只认插件自己的清单与工作区索引（S490）：STM32 建工程会写，ESP-IDF 工程也要登记，
+         否则建完不在「调试台 → 工程」的下拉里，只能手工选文件夹。写失败不影响已建好的工程。 */
+      ensureProjectMarker(projectDir, name);
+      registerWorkspaceProject(parent, projectDir);
+    }
     return result(ok ? "已创建 ESP-IDF 工程并设置目标 " + target + "：" + projectDir : "项目文件已创建，但 set-target 未完成。\n" + outputTail(configured.stdout, configured.stderr, 18).join("\n"), {
       ok, error: ok ? "" : configured.spawnError ?? "set-target 未完成", projectDir, name, target, listing, preview: listing === "preview", flashSize: flashSize ?? null, info, exitCode: configured.exitCode, diagnostics: parseEspBuildDiagnostics(configured.stdout + "\n" + configured.stderr), durationMs: Date.now() - started,
     });

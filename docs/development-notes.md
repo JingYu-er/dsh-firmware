@@ -10,6 +10,16 @@
 
 验证：`npm run build` 通过；`node --test test/client-debug-units.test.mjs` 198 pass；`npm test` 128 套件 / 1685 pass / 0 fail。真实桌面（Electron，内宽 1536×834，本地有 override）切到调试台：`.d32-app` 为 position fixed，hostRect 1256×718，`document.documentElement.scrollHeight = innerHeight = 834`；连续三圈「对话 → 调试台」后仍 fixed，右栏正常显示会话内容。eGo 真桥在同一个 pending 首帧 reload 路径下也同样恢复。修前对应状态是 position relative、hostRect null、右栏定位卡住。
 
+## 2026-12-21：ESP-IDF 工程建完不进调试台下拉（S490）
+
+现象：`esp32_project_create` 建好 `esp32-demo`、`esp32_project_info` 与 `esp32_build` 都成功，但调试台的工程下拉（`props.projects`）里没有它。
+
+根因：下拉数据是 `/dsh-stm32/api/projects` 的「工作区索引 + `scanWorkspaceProjects`」，两者都只认插件自己的 `.dsh-stm32/project.json`。STM32 的工程创建走 `recordProjectConf → writeProjectConf / registerWorkspaceProject`，会写清单并登记工作区；`esp32_project_create` 只调官方 `idf.py create-project` / `set-target`，成功分支没写清单也没登记。当前工作区根 `D:\JingYu\Desktop\c8t6_vscode_test\demo` 自己也有工程清单，而扫描规则是「工作区根自己是工程时只列它一个」（S84），其他兄弟工程靠工作区索引列出——`esp32-demo` 两边都没有，所以丢失。
+
+改法：`src/tools/esp32.ts` 的 `esp32_project_create` 在 `ok` 后调用 `ensureProjectMarker(projectDir, name)` 再 `registerWorkspaceProject(parent, projectDir)`，写 `.dsh-stm32/project.json` 并把工程登记到父目录的工作区索引；写失败只影响选择器，不影响已建好的工程。已对这次 `esp32-demo` 用同一对官方函数补登记（只写工程清单与工作区索引，没有改工程源码）。
+
+验证：新增 `esp32-units` 回归（假 IDF 走官方 argv，成功后必须有清单、索引和 `scanWorkspaceProjects` 命中）；`node --test test/esp32-units.test.mjs` 10 pass；`npm test` 一轮 128 套件 / 1686 pass / 0 fail。真实 `/projects?session=…&projectDir=…` 的 `entries` 已含 `esp32-demo`（另有 snake-console、snake-handheld、demo）；真实桌面切到调试台后下拉选项含 `esp32-demo`。另注：全量套件里未触碰的 `wave-buckets-units.test.mjs` 有偶发失败，单独复跑 6 次 4 过 2 败，与本次服务端改动无关。
+
 ## 2026-12-20：ESP32 全型号工程链、调试、配置/部署与观测（未发布，版本保持 0.2.1）
 
 - 用户要求一次性补齐除图形化 `.ioc` 类配置以外的 ESP32 全流程，随后明确排除 Flash encryption、secure boot、eFuse 写入等安全不可逆操作。本轮不升版本、不发布 npm、不打 tag；新增全部在 main 待后续决定发布。只保留原生 ESP-IDF 工作流，不重写构建/烧录/分区二进制生成器，不手写第二份 target/esptool 表。
