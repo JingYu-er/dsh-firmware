@@ -2,6 +2,13 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布，其后记录随 **0.2.3**（2026-12-22）发布；以下记录保留当时写作口径。
 
+## 2026-12-22：通道图在浅色模式下仍是深色底（S511）
+
+- 现象与根因：用户截图里宿主已是浅色，通道页的图仍是整块深色底。`WaveCanvas` 没有读取宿主主题：背景、空态文字、网格、刻度与系列色都是深色字面量，`uPlot` 的坐标轴和网格也写死半透明白。外围的通道色点和图上浮层同样是暗底样式。
+- 修改（`client/src/01-core.js`）：在 `WAVE_COLORS` 旁新增 `WAVE_COLORS_LIGHT`、`WAVE_THEME_DARK` / `WAVE_THEME_LIGHT` 和 `waveChartTheme(scheme)`；`WaveCanvas` 与 `WaveChannelList` 调用 `useHostScheme()`，内置 canvas 的背景/文字/网格/系列色和 uPlot 的轴/刻度/网格/系列色全部改从主题调色板取值。主题切换时重建 uPlot 并重新灌数据、重画内置 canvas（创建 effect 与 setData effect 都依赖 `scheme`），停顿状态不会因重建而空白。通道图 wrapper 背景走主题值，DEBUG_CSS 为浅色图补 `.d32-wave`、状态徽标、齿轮/链接按钮、图例、滑块轨、Y 位置条及设置菜单的浅色样式；深色路径保持原值。浅色调色板背景 `#f8f8f8`、轴 `#616161`、文字 `#3b3b3b`、网格 `rgba(0,0,0,0.10)`，并使用对照度更高的系列色。
+- 回归与实测：`test/client-debug-units.test.mjs` 的 S322 测试追加 S511 断言（浅/深调色板存在、canvas 与 uPlot 用主题字段、旧暗色字面量不再出现、effect 依赖 `scheme`）。`npm run build`、`npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.1 KB / 10172.4 KB / 394 文件**（上限 3906.3 KB，护栏通过）；`test:pack` 通过。真实浏览器对照装置（重新生成 harness 以刷新缓存）：`real=1` 走宿主真实接口的空态图背景 `rgb(248,248,248)`；对照装置的演示帧下 uPlot 轴 `#616161`、网格 `rgba(0,0,0,0.10)`、系列 `#0066cc/#b45309/#1a7f37/#c41e3a/...`，频域走兜底 canvas 仍为浅底可读。把宿主 body 改回暗色后，图背景恢复 `rgb(11,15,20)`，轴 `rgba(255,255,255,0.55)`、网格 `rgba(255,255,255,0.075)` 和亮色系列均保持原值。截图：`demo/_scratch/wave-light-after-data.png`、`demo/_scratch/wave-light-spectrum-after.png`、`demo/_scratch/wave-dark-after-data.png`、`demo/_scratch/wave-light-menu-after.png`。本轮没有新增硬件或真实串口验收。
+- 约束：沿用用户此前要求「先不用升级版本，也不用改tag」；版本仍为 0.2.3，v0.2.2/v0.2.3 标签不动，本修复只进 `## 未发布`，提交并推送 main。
+
 ## 2026-12-22：浅色模式下调试台侧栏仍是暗色（S510）
 
 - 现象与复现：用户截图里 DSH 为浅色，但调试台左侧文件树仍是深底浅字。用当前 DSH 14161 起 bridge 8801 并在真实页面把宿主 body 背景置白，`useHostScheme` 确实给 `.d32-page` 挂了 `data-scheme="light"`，页面底色变 `rgb(255,255,255)`，但 `.d32-sidebar` 仍是 `rgb(37,37,38)`、文字 `rgb(204,204,204)`。根因不在主题探测器，而在旧调试台 CSS：它假定宿主像 VS Code 一样提供 `--vscode-*` 变量并带暗色字面兜底（`--vscode-sideBar-background: #252526`、`--vscode-sideBar-foreground: #cccccc` 等）；DSH 不是 VS Code，`--vscode-sideBar-background` 为空，于是浅色时侧栏子树的背景、文字、输入、树行、调试面板仍固定暗色。另有活动条选中项 `.d32-activity button[data-on="1"]` 和文件树选中行 `.d32-file[data-on="1"]` 把文字写死 `#ffffff`，浅色选中底上会看不清。

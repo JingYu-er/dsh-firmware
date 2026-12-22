@@ -1136,6 +1136,16 @@ test("波形画布换成 uPlot 内核，加载失败要退回内置 canvas（S32
   assert.ok(CLIENT.includes('view.kind === "wave" && uplotApi !== null && size.height >= 40 ? "block" : "none"'), "uPlot 只显示波形图");
   assert.ok(CLIENT.includes("plot.setSize("), "容器变了要 setSize，不要重建实例");
   assert.ok(CLIENT.includes('className: "d32-wave-uplot"'), "uPlot 的挂载点要一直在（切回 canvas 时也不能塌）");
+  // S511：通道图必须跟宿主浅色走；画布、uPlot 轴/网格/文字与系列色都从主题调色板取，不能回落到暗色字面量。
+  assert.ok(CLIENT.includes("const WAVE_THEME_LIGHT = {"), "要有浅色通道图调色板");
+  assert.ok(CLIENT.includes('background: "#f8f8f8"'), "浅色图背景应为浅色 surface");
+  assert.ok(CLIENT.includes("context.fillStyle = chartTheme.background;"), "内置 canvas 背景用主题调色板");
+  assert.ok(CLIENT.includes("grid: { stroke: chartTheme.grid, width: 1 }"), "uPlot 网格用主题调色板");
+  assert.ok(CLIENT.includes("stroke: chartTheme.axis,"), "uPlot 轴文字/描边用主题调色板");
+  assert.equal(CLIENT.includes('context.fillStyle = "#0b0f14";'), false, "不能再把 dark canvas 背景写死");
+  assert.equal(CLIENT.includes('stroke: "rgba(255,255,255,0.55)"'), false, "uPlot 轴不能写死白色");
+  assert.ok(CLIENT.includes("view.useTimeline, scheme]);"), "主题切换后要重建 uPlot 配色");
+  assert.ok(CLIENT.includes("props.dt, uplotApi, scheme]);"), "主题切换后要重画内置 canvas");
 });
 
 test("脏帧进不了画布：通道数不符、非有限值、时间倒流一律丢弃并计数（S326）", () => {

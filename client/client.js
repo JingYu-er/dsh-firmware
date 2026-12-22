@@ -1524,6 +1524,32 @@ window.__ModuleLoader__.load({
   ".d32-wave-menu-actions { display: flex; gap: 6px; margin-top: 2px; }",
   ".d32-wave-menu-actions > button { flex: 1 1 0; height: 22px; font-family: var(--d32-ui-font); font-size: 11px; color: rgba(255,255,255,0.75); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 3px; cursor: pointer; }",
   ".d32-wave-menu-actions > button:hover { background: rgba(255,255,255,0.12); }",
+  /* S511：通道图本身在浅色模式下也走浅色画布；浮层文字、滑块轨与设置菜单同步换色，深色图保持原配色。 */
+  ".d32-page[data-scheme=\"light\"] .d32-wave { background: #f8f8f8; }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-badge { color: var(--d32-text-2); background: rgba(248,248,248,0.92); border-color: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-badge[data-tone='ok'] { color: var(--d32-ok); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-badge[data-tone='warn'] { color: var(--d32-warn); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-badge[data-tone='err'] { color: var(--d32-err); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-gear { color: var(--d32-text-2); background: rgba(248,248,248,0.92); border-color: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-gear:hover { color: var(--d32-text); border-color: var(--d32-text-3); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-legend-item { color: var(--d32-text); background: rgba(248,248,248,0.88); border-color: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-legend-item:hover { border-color: var(--d32-text-3); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-legend-value { color: var(--d32-text-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-legend-item[data-off='1'] .d32-wave-legend-dot { background: var(--d32-text-3) !important; }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-channel[data-off='1'] .d32-wave-channel-dot { background: var(--d32-text-3) !important; }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-brush-track { background: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-ybar { background: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu { background: var(--d32-panel); border-color: var(--d32-line-2); box-shadow: 0 8px 22px rgba(0,0,0,0.16); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-tabs { border-bottom-color: var(--d32-line); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-tabs > button { color: var(--d32-text-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-tabs > button:hover { background: var(--d32-hover); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-tabs > button[data-on='1'] { color: var(--d32-text); background: var(--d32-sel); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-label { color: var(--d32-text-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-sub { color: var(--d32-text-3); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-check { color: var(--d32-text); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-actions > button { color: var(--d32-text-2); background: var(--d32-raise); border-color: var(--d32-line-2); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu-actions > button:hover { background: var(--d32-hover); }",
+  ".d32-page[data-scheme=\"light\"] .d32-wave-menu .d32-wave-select { color: var(--d32-text); background: var(--d32-raise); border-color: var(--d32-line-2); }",
   ".d32-wave-toolbar { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }",
   ".d32-wave-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-height: 30px; padding: 3px 10px; border-bottom: 1px solid var(--d32-hair); white-space: nowrap; overflow: visible; }",
   ".d32-wave-toolbar-row:last-child { border-bottom: 0; }",
@@ -7403,6 +7429,39 @@ function ensureDebugStyleTag() {
     }
     const WAVE_BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
     const WAVE_COLORS = ["#4fc3f7", "#ffb74d", "#81c784", "#e57373", "#ba68c8", "#4dd0e1", "#f06292", "#aed581"];
+    /* S511：深色图沿用原来的亮色曲线；浅色图改用对比度更高的深色曲线、文字与网格。 */
+    const WAVE_COLORS_LIGHT = ["#0066cc", "#b45309", "#1a7f37", "#c41e3a", "#8250df", "#007c91", "#bf3989", "#4d7c0f"];
+    const WAVE_THEME_DARK = {
+      background: "#0b0f14",
+      grid: "rgba(255,255,255,0.075)",
+      gridOff: "rgba(255,255,255,0.03)",
+      gridStrong: "rgba(255,255,255,0.18)",
+      axis: "rgba(255,255,255,0.55)",
+      axisText: "rgba(255,255,255,0.62)",
+      axisTextFaint: "rgba(255,255,255,0.34)",
+      tick: "rgba(255,255,255,0.10)",
+      idle: "rgba(255,255,255,0.48)",
+      idleSub: "rgba(255,255,255,0.32)",
+      advice: "rgba(255,183,77,0.92)",
+      series: WAVE_COLORS,
+    };
+    const WAVE_THEME_LIGHT = {
+      background: "#f8f8f8",
+      grid: "rgba(0,0,0,0.10)",
+      gridOff: "rgba(0,0,0,0.035)",
+      gridStrong: "rgba(0,0,0,0.18)",
+      axis: "#616161",
+      axisText: "#3b3b3b",
+      axisTextFaint: "#767676",
+      tick: "rgba(0,0,0,0.14)",
+      idle: "#616161",
+      idleSub: "#767676",
+      advice: "#8a6d00",
+      series: WAVE_COLORS_LIGHT,
+    };
+    function waveChartTheme(scheme) {
+      return scheme === "light" ? WAVE_THEME_LIGHT : WAVE_THEME_DARK;
+    }
     const WAVE_GEAR_TABS = [
       { key: "kind", label: "图形" },
       { key: "y", label: "Y 轴" },
@@ -7834,6 +7893,8 @@ function ensureDebugStyleTag() {
      * 也不跟波形抢横向空间。
      */
     function WaveChannelList(props) {
+      const scheme = useHostScheme();
+      const chartTheme = waveChartTheme(scheme);
       if (props.count <= 0) {
         return e(
           "div",
@@ -7862,7 +7923,7 @@ function ensureDebugStyleTag() {
                 title: isHidden ? "点一下显示这个通道" : "点一下隐藏这个通道",
                 onClick: () => props.onToggle(index),
               },
-              e("span", { className: "d32-wave-channel-dot", style: { background: WAVE_COLORS[index % WAVE_COLORS.length] } }),
+              e("span", { className: "d32-wave-channel-dot", style: { background: chartTheme.series[index % chartTheme.series.length] } }),
               e("span", { className: "d32-wave-channel-name" }, "CH" + String(index + 1)),
               e("span", { className: "d32-wave-channel-value" }, waveNumber(value, props.decimals)),
             );
@@ -9103,6 +9164,8 @@ function waveRobustRange(rows, channelCount) {
     function WaveCanvas(props) {
       /* 数据从 ref 读、由本组件的 rAF 驱动重绘：整页不再因数据刷新而重渲染（S319）。 */
       const dataOf = props.getData;
+      const scheme = useHostScheme();
+      const chartTheme = waveChartTheme(scheme);
       const [frameTick, setFrameTick] = useState(0);
       React.useEffect(() => {
         let raf = 0;
@@ -9529,7 +9592,7 @@ function waveRobustRange(rows, channelCount) {
         const mono = Math.max(9, Number(view.fontSize) - 1);
         const drawStartedAt = performance.now();
         context.clearRect(0, 0, width, height);
-        context.fillStyle = "#0b0f14";
+        context.fillStyle = chartTheme.background;
         context.fillRect(0, 0, width, height);
         const hidden = view.hidden ?? {};
         const visible = [];
@@ -9574,14 +9637,14 @@ function waveRobustRange(rows, channelCount) {
           context.lineTo(x2, y2);
           context.stroke();
         };
-        const gridColor = view.grid === false ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.075)";
+        const gridColor = view.grid === false ? chartTheme.gridOff : chartTheme.grid;
         for (let step = 0; step <= 5; step += 1) {
           const y = padTop + (plotHeight * step) / 5;
-          gridStroke(padLeft, y, padLeft + plotWidth, y, step === 0 || step === 5 ? "rgba(255,255,255,0.18)" : gridColor, 1);
+          gridStroke(padLeft, y, padLeft + plotWidth, y, step === 0 || step === 5 ? chartTheme.gridStrong : gridColor, 1);
         }
         for (let step = 0; step <= 6; step += 1) {
           const x = padLeft + (plotWidth * step) / 6;
-          gridStroke(x, padTop, x, padTop + plotHeight, step === 0 || step === 6 ? "rgba(255,255,255,0.18)" : gridColor, 1);
+          gridStroke(x, padTop, x, padTop + plotHeight, step === 0 || step === 6 ? chartTheme.gridStrong : gridColor, 1);
         }
         context.font = String(mono) + "px Consolas, \"Courier New\", monospace";
         context.textBaseline = "middle";
@@ -9591,7 +9654,7 @@ function waveRobustRange(rows, channelCount) {
         let t0 = 0;
         let t1 = 1;
         if (hasData !== true) {
-          context.fillStyle = "rgba(255,255,255,0.48)";
+          context.fillStyle = chartTheme.idle;
           context.textAlign = "center";
           const idleText =
             status === "error"
@@ -9602,7 +9665,7 @@ function waveRobustRange(rows, channelCount) {
                   ? "原始字节模式不产生数值帧"
                   : "等待" + waveViewLabel(view.kind) + "数据";
           context.fillText(idleText, padLeft + plotWidth / 2, padTop + plotHeight / 2);
-          context.fillStyle = "rgba(255,255,255,0.32)";
+          context.fillStyle = chartTheme.idleSub;
           context.fillText(
             "协议 " + String(props.protocol || "text") + " · Δt " + String(props.dt) + " ms",
             padLeft + plotWidth / 2,
@@ -9618,7 +9681,7 @@ function waveRobustRange(rows, channelCount) {
                   : props.protocol === "binary"
                     ? "收到了 " + String(props.lineCount) + " 行文本，但没有二进制帧：固件若在发文本，请点「文本」"
                     : "收到了 " + String(props.lineCount) + " 行，但没有一行是数值：文本协议要求每行 ch0,ch1,…（可带 *标签: 前缀）";
-            context.fillStyle = "rgba(255,183,77,0.92)";
+            context.fillStyle = chartTheme.advice;
             context.fillText(advice, padLeft + plotWidth / 2, padTop + plotHeight / 2 + 38);
           }
         } else if (view.kind === "spectrum") {
@@ -9651,7 +9714,7 @@ function waveRobustRange(rows, channelCount) {
             }
           }
           if (!Number.isFinite(peak) || maxFreq <= 0) {
-            context.fillStyle = "rgba(255,255,255,0.55)";
+            context.fillStyle = chartTheme.idle;
             context.textAlign = "center";
             context.fillText("频域需要至少 4 个采样点", padLeft + plotWidth / 2, padTop + plotHeight / 2);
           } else if (useDb) {
@@ -9683,7 +9746,7 @@ function waveRobustRange(rows, channelCount) {
                 for (const point of points) context.lineTo(point[0], point[1]);
                 context.lineTo(points[points.length - 1][0], padTop + plotHeight);
                 context.closePath();
-                context.fillStyle = WAVE_COLORS[row.index % WAVE_COLORS.length];
+                context.fillStyle = chartTheme.series[row.index % chartTheme.series.length];
                 context.globalAlpha = 0.14;
                 context.fill();
                 context.globalAlpha = 1;
@@ -9691,7 +9754,7 @@ function waveRobustRange(rows, channelCount) {
               context.beginPath();
               context.moveTo(points[0][0], points[0][1]);
               for (let i = 1; i < points.length; i += 1) context.lineTo(points[i][0], points[i][1]);
-              context.strokeStyle = WAVE_COLORS[row.index % WAVE_COLORS.length];
+              context.strokeStyle = chartTheme.series[row.index % chartTheme.series.length];
               context.lineWidth = Math.max(1, Number(view.lineWidth) || 1);
               context.stroke();
             }
@@ -9738,7 +9801,7 @@ function waveRobustRange(rows, channelCount) {
               const y = mapValue(value);
               const top = Math.min(y, zeroY);
               const height = Math.max(1, Math.abs(zeroY - y));
-              context.fillStyle = WAVE_COLORS[visible[c] % WAVE_COLORS.length];
+              context.fillStyle = chartTheme.series[visible[c] % chartTheme.series.length];
               context.fillRect(x, top, barWidth, height);
             }
           }
@@ -9781,7 +9844,7 @@ function waveRobustRange(rows, channelCount) {
               if (!(count > 0)) continue;
               const x = padLeft + bin * groupWidth + 1 + c * (barWidth + 1);
               const y = mapValue(count);
-              context.fillStyle = WAVE_COLORS[visible[c] % WAVE_COLORS.length];
+              context.fillStyle = chartTheme.series[visible[c] % chartTheme.series.length];
               context.fillRect(x, y, barWidth, Math.max(1, padTop + plotHeight - y));
             }
           }
@@ -9883,7 +9946,7 @@ function waveRobustRange(rows, channelCount) {
             }
           };
           for (const index of visible) {
-            const color = WAVE_COLORS[index % WAVE_COLORS.length];
+            const color = chartTheme.series[index % chartTheme.series.length];
             if (view.fill === true) {
               trace(index);
               context.lineTo(mapX(t1), padTop + plotHeight);
@@ -9911,16 +9974,16 @@ function waveRobustRange(rows, channelCount) {
           const value = yMax - ((yMax - yMin) * step) / 5;
           const y = padTop + (plotHeight * step) / 5;
           context.textAlign = "right";
-          context.fillStyle = "rgba(255,255,255,0.62)";
+          context.fillStyle = chartTheme.axisText;
           context.fillText(waveNumber(value, view.yDecimals), padLeft - 8, y);
           context.textAlign = "left";
-          context.fillStyle = "rgba(255,255,255,0.34)";
+          context.fillStyle = chartTheme.axisTextFaint;
           context.fillText(waveNumber(value, view.yDecimals), padLeft + plotWidth + 8, y);
         }
         if (view.xHidden !== true) {
           context.textAlign = "center";
           context.textBaseline = "top";
-          context.fillStyle = "rgba(255,255,255,0.6)";
+          context.fillStyle = chartTheme.axisText;
           for (let step = 0; step <= 6; step += 1) {
             const x = padLeft + (plotWidth * step) / 6;
             const tick = t0 + ((t1 - t0) * step) / 6;
@@ -9939,7 +10002,7 @@ function waveRobustRange(rows, channelCount) {
         if (typeof window !== "undefined") {
           window.__waveDraw = { ms: Math.round((performance.now() - drawStartedAt) * 10) / 10, rows: list.length, width: Math.round(plotWidth) };
         }
-      }, [framesKey, size, view, channelCount, status, props.protocol, props.dt, uplotApi]);
+      }, [framesKey, size, view, channelCount, status, props.protocol, props.dt, uplotApi, scheme]);
       /* uPlot：画布层换成专业时序图内核；窗口/缩放/拖拽仍然由上面的状态算（S322）。 */
       useEffect(() => {
         const host = uplotHostRef.current;
@@ -9949,7 +10012,7 @@ function waveRobustRange(rows, channelCount) {
         const series = [{}];
         for (let index = 0; index < Math.max(1, channelCount); index += 1) {
           series.push({
-            stroke: WAVE_COLORS[index % WAVE_COLORS.length],
+            stroke: chartTheme.series[index % chartTheme.series.length],
             width: Math.max(1, Number(view.lineWidth) || 1),
             points: { show: false },
             spanGaps: false,
@@ -9967,9 +10030,9 @@ function waveRobustRange(rows, channelCount) {
             scales: { x: { time: false }, y: {} },
             axes: [
               {
-                stroke: "rgba(255,255,255,0.55)",
-                grid: { stroke: "rgba(255,255,255,0.10)", width: 1 },
-                ticks: { stroke: "rgba(255,255,255,0.10)", width: 1 },
+                stroke: chartTheme.axis,
+                grid: { stroke: chartTheme.grid, width: 1 },
+                ticks: { stroke: chartTheme.tick, width: 1 },
                 font: axisFont,
                 size: 22,
                 values: (plotSelf, ticks) => ticks.map((tick) => {
@@ -9979,9 +10042,9 @@ function waveRobustRange(rows, channelCount) {
                 }),
               },
               {
-                stroke: "rgba(255,255,255,0.55)",
+                stroke: chartTheme.axis,
                 grid: { show: false },
-                ticks: { stroke: "rgba(255,255,255,0.10)", width: 1 },
+                ticks: { stroke: chartTheme.tick, width: 1 },
                 font: axisFont,
                 values: (plotSelf, ticks) => ticks.map((tick) => waveNumber(tick, view.yDecimals)),
               },
@@ -10006,7 +10069,7 @@ function waveRobustRange(rows, channelCount) {
             /* 销毁失败不影响面板 */
           }
         };
-      }, [uplotApi, channelCount, view.lineWidth, view.xDecimals, view.yDecimals, view.useTimeline]);
+      }, [uplotApi, channelCount, view.lineWidth, view.xDecimals, view.yDecimals, view.useTimeline, scheme]);
 
       /* 容器尺寸变了：setSize 而不是重建实例（重建会闪、也会丢当前缩放）。 */
       useEffect(() => {
@@ -10117,7 +10180,7 @@ function waveRobustRange(rows, channelCount) {
         if (yWin !== null) plot.setScale("y", { min: yWin.y0, max: yWin.y1 });
         else if (robust !== null) plot.setScale("y", { min: robust.min, max: robust.max });
       // frames 每次渲染都会是新的数组引用，但它只随 framesKey 变；用 framesKey 当唯一触发器，避免鼠标一动就重灌 5 万点。
-      }, [framesKey, channelCount, uplotApi, view.kind, view.hidden, size.width, props.protocol]);
+      }, [framesKey, channelCount, uplotApi, view.kind, view.hidden, size.width, props.protocol, scheme]);
 
       const screenshot = () => {
         const plot = uplotRef.current;
@@ -10348,7 +10411,7 @@ function waveRobustRange(rows, channelCount) {
           onPointerMoveCapture: onPanMove,
           onPointerUpCapture: onPanUp,
           onPointerCancelCapture: onPanUp,
-          style: { position: "relative", flex: "1 1 auto", minWidth: 0, minHeight: 0, overflow: "hidden", background: "#0b0f14" },
+          style: { position: "relative", flex: "1 1 auto", minWidth: 0, minHeight: 0, overflow: "hidden", background: chartTheme.background },
         },
         e("canvas", {
           ref: canvasRef,
