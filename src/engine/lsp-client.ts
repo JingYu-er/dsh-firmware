@@ -9,7 +9,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { statSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname, extname } from "node:path";
-import { lspStatus } from "./lsp.js";
+import { findCompileCommands, lspStatus } from "./lsp.js";
 import { isCoveredByCompileDb, readCompileCoverage, readCompilerDriver, type CompileCoverage } from "./lsp-coverage.js";
 
 type Pending = {
@@ -24,9 +24,13 @@ const METHOD_ALLOW =
 
 class Session {
   readonly root: string;
-  private readonly compileCommands: string;
+  readonly compileCommands: string;
+  readonly driver: string;
   private coverage: CompileCoverage | null = null;
   private coverageStamp = "";
+  /* 已打开过的文档正文跟着会话走：重建 clangd 进程时给新进程重新 didOpen，
+     否则诊断轮询触发了重启，新进程却不知道任何文档，旧波浪线只会变空。 */
+  readonly documents = new Map<string, { filePath: string; text: string; version: number }>();
   ready = false;
   private process: ChildProcessWithoutNullStreams;
   private buffer: Buffer = Buffer.alloc(0);
@@ -39,13 +43,13 @@ class Session {
   constructor(root: string, compileCommands: string, clangdPath: string) {
     this.root = root;
     this.compileCommands = compileCommands;
+    this.driver = compileCommands !== "" ? readCompilerDriver(compileCommands) : "";
     const args = ["--background-index", "--log=error"];
     if (compileCommands !== "") {
       args.unshift("--compile-commands-dir=" + dirname(compileCommands));
       /* ESP-IDF 的 CMake 编译数据库没有把 GCC 的内置系统头目录写成 -isystem，
          不查驱动时 clangd 连 stdio 背后的 sys/reent.h 都找不到（S493）。 */
-      const driver = readCompilerDriver(compileCommands);
-      if (driver !== "") args.unshift("--query-driver=" + driver);
+      if (this.driver !== "") args.unshift("--query-driver=" + this.driver);
     }
     this.process = spawn(clangdPath, args, { cwd: root, windowsHide: true });
     this.process.stdout.on("data", (chunk: Buffer) => {
@@ -187,7 +191,6 @@ class Session {
 }
 
 const sessions = new Map<string, Session>();
-const docs = new Map<string, number>();
 
 export function uriToPath(uri: string): string {
   try {
@@ -202,29 +205,48 @@ function languageOf(filePath: string): string {
   return ext === ".cpp" || ext === ".cc" || ext === ".cxx" || ext === ".hpp" || ext === ".hh" ? "cpp" : "c";
 }
 
-function ensureSession(projectDir: string): { session?: Session; error?: string } {
+function ensureSession(projectDir: string, createIfMissing = true): { session?: Session; error?: string } {
   const existing = sessions.get(projectDir);
-  if (existing !== undefined) return { session: existing };
+  let inheritedDocuments: Session["documents"] | undefined;
+  if (existing !== undefined) {
+    /* 工程首次生成或重建 compile_commands 后，启动参数里的数据库目录和 --query-driver 会变。
+       clangd 会重载同一个编译数据库里的 flags，却不会给进程补上 --compile-commands-dir /
+       --query-driver；沿用旧会话就会把 C0 HAL 的 ADC_HandleTypeDef 猜成 int。
+       按当前编译数据库重新取会话签名，变了就丢掉旧会话重启。 */
+    const compileNow = findCompileCommands(projectDir);
+    const driverNow = compileNow !== "" ? readCompilerDriver(compileNow) : "";
+    if (existing.compileCommands === compileNow && existing.driver === driverNow) return { session: existing };
+    inheritedDocuments = existing.documents;
+    existing.dispose();
+    sessions.delete(projectDir);
+  }
+  /* 诊断轮询只在已有会话上做配置变更检查/重启，不因为一个 GET 就冷启动 clangd；
+     真正需要语言功能（hover/completion 等）的请求仍然按需创建会话。 */
+  if (!createIfMissing && inheritedDocuments === undefined) return {};
   const status = lspStatus(projectDir);
   if (status.clangd.available !== true || status.clangd.path === "") {
     return { error: "clangd 未安装：先点「安装 clangd」或按提示装一次" };
   }
   const session = new Session(projectDir, status.compileCommands.path, status.clangd.path);
   sessions.set(projectDir, session);
+  if (inheritedDocuments !== undefined) {
+    for (const [uri, document] of inheritedDocuments) syncDocument(session, uri, document.filePath, document.text);
+  }
   return { session };
 }
 
 /** 面板每次请求都带最新全文，这里按 uri 做一次 didOpen / didChange。 */
 function syncDocument(session: Session, uri: string, filePath: string, text: string): void {
-  const version = (docs.get(uri) ?? 0) + 1;
-  if (version === 1) {
+  const previous = session.documents.get(uri);
+  const version = (previous?.version ?? 0) + 1;
+  session.documents.set(uri, { filePath, text, version });
+  if (previous === undefined) {
     session.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: languageOf(filePath), version, text },
     });
   } else {
     session.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text }] });
   }
-  docs.set(uri, version);
 }
 
 export async function lspRequest(
@@ -267,7 +289,9 @@ export function stopLsp(projectDir: string): { ok: boolean } {
 }
 
 export function lspDiagnostics(projectDir: string): Array<{ uri: string; items: unknown[] }> {
-  const session = sessions.get(projectDir);
+  /* 诊断轮询也走同一个会话入口：工程刚生成或重建编译数据库时，即使编辑器还没发 hover/completion，
+     也能立即换成带新 --compile-commands-dir / --query-driver 的会话，而不是一直返回旧诊断。 */
+  const session = ensureSession(projectDir, false).session;
   return session === undefined ? [] : session.listDiagnostics();
 }
 

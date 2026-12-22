@@ -465,7 +465,7 @@ Without `openocd.cfg`, the debug script follows the chip family in the `.ioc` (F
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | `tsc` into `lib/`, copying client and data assets |
-| `node test/run-units.mjs` | Offline unit tests: 1722 passing checks across 131 suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
+| `node test/run-units.mjs` | Offline unit tests: 1723 passing checks across 131 suites, no board required (upstream derivation uses a fake fetch; only isolated derivation tests read an explicit history fixture) |
 | `node .dsh-firmware/acceptance.mjs` | Local acceptance script: panel API, event stream, evidence, artifacts, faults, interrupts, serial, probe |
 | `npm run test:pack` | Pack, unpack and scaffold a register project with the unpacked build |
 | `npm run test:size` | Package and asset guards |

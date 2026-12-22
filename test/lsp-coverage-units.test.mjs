@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { isCoveredByCompileDb, parseCompileCoverage, parseCompilerDriver } from "../lib/engine/lsp-coverage.js";
@@ -52,4 +53,19 @@ test("S493：compile_commands 取编译器给 clangd --query-driver 查内置系
     "",
     "不能把 -I 后面的目录名当成编译器",
   );
+});
+
+test("S514：编译数据库后到/驱动变化时重启 clangd 会话，新会话重新 didOpen，诊断轮询自动刷新", () => {
+  const host = readFileSync(new URL("../src/engine/lsp-client.ts", import.meta.url), "utf8");
+  const client = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  assert.ok(host.includes("findCompileCommands(projectDir)"), "每次取已有会话前重查当前编译数据库");
+  assert.ok(host.includes("existing.compileCommands === compileNow && existing.driver === driverNow"), "数据库路径或 compiler driver 变化判定");
+  assert.ok(host.includes("existing.dispose();\n    sessions.delete(projectDir);"), "旧会话必须先释放再重建");
+  assert.ok(host.includes("readonly documents = new Map<string, { filePath: string; text: string; version: number }>();"), "文档正文和版本号按会话隔离");
+  assert.ok(host.includes("const previous = session.documents.get(uri);"), "新会话的第一个请求是 didOpen 而不是孤立的 didChange");
+  assert.ok(host.includes("inheritedDocuments = existing.documents;"), "重建前保留旧会话的已打开文档");
+  assert.ok(host.includes("for (const [uri, document] of inheritedDocuments) syncDocument(session, uri, document.filePath, document.text);"), "新 clangd 进程收到原文档重新 didOpen");
+  assert.ok(host.includes("const session = ensureSession(projectDir, false).session;"), "诊断轮询刷新既有会话但不冷启动 clangd");
+  assert.ok(client.includes("var ticker = window.setInterval(function () {"), "编辑器定时重新拉取诊断");
+  assert.ok(client.includes("}, 1500);"), "定时刷新周期为 1.5 秒");
 });

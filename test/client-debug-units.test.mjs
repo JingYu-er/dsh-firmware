@@ -2242,7 +2242,7 @@ test("S492：悬停 lint 行首图标时，浮层根节点本身就是 ul.cm-too
 test("S493：clangd 会话用 --query-driver 让 GCC 报告内置系统头目录（ESP-IDF 的 sys/reent.h）", () => {
   const host = readFileSync(new URL("../src/engine/lsp-client.ts", import.meta.url), "utf8");
   assert.ok(host.includes("readCompilerDriver(compileCommands)"), "从 compile_commands 取真实编译器");
-  assert.ok(host.includes('"--query-driver=" + driver'), "把编译器路径作为 --query-driver 传给 clangd");
+  assert.ok(host.includes('"--query-driver=" + this.driver'), "把编译器路径作为 --query-driver 传给 clangd");
 });
 
 test("S423：文件栏行悬停高亮不被行内透明背景覆盖", () => {

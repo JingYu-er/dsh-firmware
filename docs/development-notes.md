@@ -1,6 +1,13 @@
 # 开发笔记（原 README）
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；以下记录保留当时写作口径。
+> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；S513、S514 是 0.2.4 之后的未发布修复。以下记录保留当时写作口径。
+## 2026-12-22：重建工程后 clangd 仍把 HAL 类型猜成 int（S514）
+
+- 现象：用户在另一会话重建的工程里看到大量假类型错误。编辑器里 `ADC_HandleTypeDef hadc1;` 标红，hover 写 `variable 'hadc1'` / `Type: 'int'` / `public: int hadc1`。用户问是不是插件只兼容 F1；这不是 DFP/SVD 支持表问题，而是 `src/engine/lsp-client.ts` 的 clangd 会话没有跟随编译数据库生命周期更新。
+- 根因：`Session` 在构造时确定 `--compile-commands-dir` / `--query-driver`；`ensureSession(projectDir)` 见到已有进程直接返回。若首次打开编辑器时 `build/Debug/compile_commands.json` 还没生成（或重建后编译数据库路径/driver 变了），旧 clangd 不会获得新启动参数，也没有去问 `arm-none-eabi-gcc` 内置系统头，于是不认识 `ADC_HandleTypeDef` 并把它当作隐式 `int`。另一个相关缺陷：已打开文档的版本表是模块全局的，换会话后仍从旧版本递增，第一次同步会发孤立的 `didChange` 而不是 `didOpen`；前端诊断只随初次打开和输入刷新，重建后旧红波浪线不会自己消失。
+- 修复：`Session` 保存 `compileCommands`、`driver` 和已打开文档（`documents: uri -> {filePath,text,version}`）。`ensureSession` 每次先按 `findCompileCommands(projectDir)` / `readCompilerDriver` 重取会话签名；相同则复用，数据库路径或 driver 变了先 dispose 旧会话并重建，随后把原文档重新 `didOpen` 到新 clangd。`lspDiagnostics` 调用 `ensureSession(projectDir,false)`：只在已有会话（或旧会话需要升级）时刷新/重启，不在没有会话时被 GET 轮询冷启动（否则测试进程以及无编辑器场景会白白拉起 clangd 并可能不退出）。`syncDocument` 改用每会话的文档表；`client/src/01-core.js` 的 `installLspDiagnostics` 在原有输入后 900 ms 刷新之外每 1.5 秒重拉一次，视图销毁后自动清理 interval。`test/client-debug-units.test.mjs` 的 S493 断言更新为 `this.driver`；`test/lsp-coverage-units.test.mjs` 新增 S514 源码回归断言。
+- 真实复现与验证：先做最小工程：`inc/types.h` 定义 `ADC_HandleTypeDef`，`main.c` 包含它但目录最开始无 compile_commands。修复前第一次 hover `Type: int`；补上 `build/Debug/compile_commands.json`（-Iinc，arm-none-eabi-gcc，cortex-m0plus）后仍旧 `Type: int` 且 2 条诊断。修复后不手动重启，同一请求变 `Type: ADC_HandleTypeDef` 且诊断为 0。另测只靠诊断轮询：会话已打开文档时 2 条诊断 → 编译数据库出现 → 诊断请求触发重启与文档重放 → 0 条；无会话时轮询不会拉起 clangd。针对用户真工程 `D:\JingYu\Desktop\插件测试\采集板\firmware`（`adc9_acq.ioc` = `STM32C031F6P6`，`Core\Src\main.c` L43 `ADC_HandleTypeDef hadc1;`，`build/Debug/compile_commands.json` 含 C0 HAL include 与 cortex-m0plus 宏）：`C:\Program Files\LLVM\bin\clangd.exe` 23.1.7 以插件同样参数 `--check=` 该 main.c 输出 `All checks completed, 0 errors`；用插件自身的 `lsp-client` 新会话 hover 返回 `Type: ADC_HandleTypeDef`、诊断 0；运行中宿主（会话早已打开）的 `/lsp/request` 与 `/lsp/diagnostics` 也返回同样正确结果/0 项，说明不是 C0 语法或 DFP 缺失。修复后 `npm run build` / `typecheck` 通过；`npm test` **131 套件 / 1723 项通过 / 0 失败**（先前全量曾因 `lspDiagnostics` 在无会话时冷启动 clangd 使 web-api 套件挂着不退，改成只刷新既有会话后 `web-api-units` 60 项 1.3 秒正常退出，再全量通过）；`test:size` **2729.0 KB / 10184.7 KB / 394 个文件**；`test:pack` 通过。运行中的 DSH 服务端仍是旧代码，需重载插件/重启 DSH 才会用新逻辑；旧会话可先 `lsp/stop` 或重启清除。
 
 ## 2026-12-22：外设树按型号使用 Keil DFP SVD，创建工程时预取（S513）
 
