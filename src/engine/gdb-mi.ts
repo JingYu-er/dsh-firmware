@@ -14,6 +14,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { win32, posix } from "node:path";
 
 export type MiKind = "result" | "exec" | "status" | "notify" | "console" | "target" | "log" | "prompt";
 
@@ -96,31 +97,39 @@ export function formatStopLocation(record: MiRecord): string {
   return parts.length === 0 ? "位置未知" : parts.join(" ");
 }
 
-/** MI 的 C 字符串转义：\\ \" \n \t \r 以及 \xNN。 */
+/** MI 的 C 字符串转义：\\ \" \n \t \r、\ooo 字节与 \xNN。 */
 export function decodeMiString(text: string): string {
-  let out = "";
+  const bytes: number[] = [];
   for (let index = 0; index < text.length; index += 1) {
     const ch = text[index] as string;
     if (ch !== "\\") {
-      out += ch;
+      bytes.push(...Buffer.from(ch, "utf8"));
       continue;
     }
     const next = text[index + 1] ?? "";
     index += 1;
-    if (next === "n") out += "\n";
-    else if (next === "t") out += "\t";
-    else if (next === "r") out += "\r";
-    else if (next === "0") out += "\0";
+    if (next === "n") bytes.push(10);
+    else if (next === "t") bytes.push(9);
+    else if (next === "r") bytes.push(13);
+    else if (/^[0-7]$/u.test(next)) {
+      let digits = next;
+      while (digits.length < 3 && index + 1 < text.length && /^[0-7]$/u.test(text[index + 1] as string)) {
+        index += 1;
+        digits += text[index] as string;
+      }
+      bytes.push(Number.parseInt(digits, 8) & 0xff);
+    }
     else if (next === "x") {
       const hex = text.slice(index + 1, index + 3);
-      const parsed = Number.parseInt(hex, 16);
-      if (Number.isFinite(parsed)) {
-        out += String.fromCharCode(parsed);
+      if (/^[0-9a-fA-F]{2}$/u.test(hex)) {
+        bytes.push(Number.parseInt(hex, 16));
         index += 2;
       }
-    } else out += next;
+    } else if (next !== "") {
+      bytes.push(...Buffer.from(next, "utf8"));
+    }
   }
-  return out;
+  return Buffer.from(bytes).toString("utf8");
 }
 
 /** 解析一个 MI 值：带引号的字符串、{...} tuple、或裸 token。返回解析后的值与下一处位置。 */
@@ -278,27 +287,56 @@ export class MiSession {
     const spawner = options.spawner ?? defaultSpawner;
     const session = new MiSession();
     const argv = [options.gdb, "--interpreter=mi2", "-q", "-nx"];
-    session.child = spawner(argv, options.cwd ?? process.cwd());
+    const baseCwd = options.cwd ?? process.cwd();
+    const symbolFile = options.elfPath !== undefined && options.elfPath !== ""
+      ? gdbSymbolLocation(options.elfPath, baseCwd)
+      : null;
+    session.child = spawner(argv, symbolFile === null ? baseCwd : symbolFile.cwd);
     session.attach();
+    const checkStart = (label: string, result: { record: MiRecord; text: string }): void => {
+      if (result.record.class !== "error") return;
+      const detail = typeof result.record.data["msg"] === "string" ? result.record.data["msg"] : result.text.trim();
+      throw new Error("gdb 启动失败：" + label + "：" + (detail === "" ? "未知错误" : detail));
+    };
+    try {
     // MI 模式下 gdb 不一定先吐提示符（而且 "(gdb) " 没有换行，按行读会一直卡着）。
     // 因此握手改为「发一条必须返回 ^done 的命令」：收到该回复即视为连接成功。
-    await session.send("-gdb-set confirm off", options.timeoutMs ?? 20_000);
-    await session.send("-gdb-set pagination off", options.timeoutMs ?? 20_000);
+    checkStart("关闭确认", await session.send("-gdb-set confirm off", options.timeoutMs ?? 20_000));
+    checkStart("关闭分页", await session.send("-gdb-set pagination off", options.timeoutMs ?? 20_000));
     /* probe-rs 的 GDB stub 只声明 Flash/RAM，GDB 默认把未声明区域判成不可访问，
      * 外设寄存器（0x4000_0000 起）会被 GDB 自己拦成 Cannot access memory。
      * 关掉这个保护后读写交给目标决定，外设树、寄存器读取在两种后端上都可用。 */
-    await session.console("set mem inaccessible-by-default off", options.timeoutMs ?? 20_000);
+    checkStart("关闭不可访问内存保护", await session.console("set mem inaccessible-by-default off", options.timeoutMs ?? 20_000));
     /* GDB/MI 默认是同步模式：目标运行后命令（包括 -exec-interrupt）不会被处理，
      * 面板的 F6「暂停」会卡到 20 s 超时。必须在连上 target 之前打开异步模式。 */
-    await session.send("-gdb-set mi-async on", options.timeoutMs ?? 20_000);
+    checkStart("打开 mi-async", await session.send("-gdb-set mi-async on", options.timeoutMs ?? 20_000));
     /* ESP32 首次连上时要读 flash mapping，可能超过 GDB 默认的 2 s 远程超时。
        超时后 GDB 会重发 vMustReplyEmpty，与 OpenOCD 的 vCont 应答串包。 */
-    await session.send("-gdb-set remotetimeout 10", options.timeoutMs ?? 20_000);
-    if (options.elfPath !== undefined && options.elfPath !== "") {
-      await session.send("-file-exec-and-symbols " + toGdbPath(options.elfPath), options.timeoutMs ?? 20_000);
+    checkStart("设置远程超时", await session.send("-gdb-set remotetimeout 10", options.timeoutMs ?? 20_000));
+    if (symbolFile !== null) {
+      checkStart(
+        "加载 ELF 符号 " + symbolFile.path,
+        await session.send("-file-exec-and-symbols " + JSON.stringify(symbolFile.path), options.timeoutMs ?? 20_000),
+      );
     }
-    await session.send("-target-select extended-remote 127.0.0.1:" + String(options.port), options.timeoutMs ?? 20_000);
-    if (options.monitorHalt !== false) await session.console("monitor halt", options.timeoutMs ?? 20_000);
+    checkStart(
+      "连接目标 " + String(options.port),
+      await session.send("-target-select extended-remote 127.0.0.1:" + String(options.port), options.timeoutMs ?? 20_000),
+    );
+    if (options.monitorHalt !== false) {
+      checkStart("暂停目标", await session.console("monitor halt", options.timeoutMs ?? 20_000));
+    }
+    } catch (error) {
+      session.exited = true;
+      const child = session.child;
+      session.child = null;
+      try {
+        child?.kill();
+      } catch {
+        // 进程已经退出时无需处理。
+      }
+      throw error;
+    }
     return session;
   }
 
@@ -559,6 +597,34 @@ export function escapeMi(text: string): string {
 /** Windows 路径 → gdb 认的斜杠路径。 */
 export function toGdbPath(path: string): string {
   return path.replace(/\\/gu, "/");
+}
+
+function isAsciiPath(path: string): boolean {
+  return /^[\x20-\x7e]+$/u.test(path);
+}
+
+/**
+ * GDB/MI 的 ELF 加载参数。
+ * Windows 下 GDB 从 stdin 读取含中文的绝对路径会报 errno -1；优先用相对会话工作目录的
+ * ASCII 路径，必要时把 GDB 的工作目录切到 ELF 所在目录并只传文件名。
+ */
+export function gdbSymbolLocation(elfPath: string, cwd: string): { path: string; cwd: string } {
+  const windowsPath = /^[A-Za-z]:[\\/]|^\\\\/u.test(elfPath) || /^[A-Za-z]:[\\/]|^\\\\/u.test(cwd);
+  const pathApi = windowsPath ? win32 : posix;
+  const base = pathApi.resolve(cwd);
+  const absolute = pathApi.isAbsolute(elfPath) ? elfPath : pathApi.resolve(base, elfPath);
+  if (isAsciiPath(absolute)) return { path: toGdbPath(absolute), cwd: base };
+  const relativePath = pathApi.relative(base, absolute);
+  if (
+    relativePath !== "" && relativePath !== ".." && !relativePath.startsWith(".." + pathApi.sep)
+    && !pathApi.isAbsolute(relativePath) && isAsciiPath(relativePath)
+  ) {
+    return { path: toGdbPath(relativePath), cwd: base };
+  }
+  const directory = pathApi.dirname(absolute);
+  const name = pathApi.basename(absolute);
+  if (isAsciiPath(name)) return { path: toGdbPath(name), cwd: directory };
+  return { path: toGdbPath(absolute), cwd: base };
 }
 
 function writeTo(child: MiChild, line: string): void {

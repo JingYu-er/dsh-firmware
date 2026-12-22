@@ -1,7 +1,7 @@
 // gdb MI 常驻会话单测：node test/gdb-mi-units.test.mjs（需先 npm run build）
 import assert from "node:assert/strict";
 
-import { MiSession, decodeMiString, escapeMi, formatStopLocation, parseMiLine, parseMiTuple, parseMiValue, steppingCommandFor, toGdbPath } from "../lib/engine/gdb-mi.js";
+import { MiSession, decodeMiString, escapeMi, formatStopLocation, gdbSymbolLocation, parseMiLine, parseMiTuple, parseMiValue, steppingCommandFor, toGdbPath } from "../lib/engine/gdb-mi.js";
 
 const cases = [];
 function test(name, fn) { cases.push({ name, fn }); }
@@ -11,6 +11,10 @@ test("decodeMiString：MI 的 C 转义", () => {
   assert.equal(decodeMiString('say \"hi\"'), 'say "hi"');
   assert.equal(decodeMiString("path\\\\to"), "path\\to");
   assert.equal(decodeMiString("\\x41"), "A");
+  const escaped = [...Buffer.from("插件测试/App/app.c", "utf8")]
+    .map((byte) => "\\" + byte.toString(8).padStart(3, "0"))
+    .join("");
+  assert.equal(decodeMiString("D:/" + escaped), "D:/插件测试/App/app.c");
 });
 
 test("steppingCommandFor：整行步进与单指令步进映射到不同的 -exec-*", () => {
@@ -88,10 +92,22 @@ test("escapeMi / toGdbPath：命令里的引号与 Windows 路径", () => {
   assert.equal(toGdbPath("D:\\JingYu\\demo\\x.elf"), "D:/JingYu/demo/x.elf");
 });
 
+test("gdbSymbolLocation：中文工作区内改用 ASCII 相对 ELF 路径，区外则切工作目录到 ELF 所在目录", () => {
+  const root = "D:\\JingYu\\Desktop\\插件测试\\采集板\\firmware";
+  const inside = gdbSymbolLocation(root + "\\build\\Debug\\adc9_acq.elf", root);
+  assert.equal(inside.path, "build/Debug/adc9_acq.elf");
+  assert.equal(inside.cwd, root);
+
+  const outside = gdbSymbolLocation("D:\\其他目录\\固件\\adc9_acq.elf", root);
+  assert.equal(outside.path, "adc9_acq.elf");
+  assert.equal(outside.cwd, "D:\\其他目录\\固件");
+});
+
 /** 假 gdb 进程：解析 token，按命令类型回 ^done / ^running，并模拟控制台流。 */
 class FakeChild {
   constructor(options = {}) {
     this.silent = options.silent === true;
+    this.fileError = options.fileError === true;
     this.written = [];
     this.handlers = {};
     this.out = null;
@@ -108,8 +124,12 @@ class FakeChild {
     if (this.silent) return;
     const match = /^(\d+)(.*)$/u.exec(text);
     const token = match === null ? "" : match[1];
-    const command = match === null ? text : match[2];
+      const command = match === null ? text : match[2];
     setTimeout(() => {
+      if (this.fileError && command.startsWith("-file-exec-and-symbols")) {
+        this.emit(token + '^error,msg="build/Debug/adc9_acq.elf: No such file or directory."');
+        return;
+      }
       if (command.startsWith("-interpreter-exec console")) {
         this.emit('~"console-out\\n"');
         this.emit(token + "^done");
@@ -155,7 +175,7 @@ test("MiSession：start → 命令排队 → 控制台输出归属当前请求 �
   setTimeout(() => child.emit("(gdb)"), 0);
   const session = await started;
   assert.equal(session.alive, true);
-  assert.equal(child.written.some((line) => line.includes("-file-exec-and-symbols D:/proj/x.elf")), true, child.written.join(" | "));
+  assert.equal(child.written.some((line) => line.includes('-file-exec-and-symbols "D:/proj/x.elf"')), true, child.written.join(" | "));
   assert.equal(child.written.some((line) => line.includes("-target-select extended-remote 127.0.0.1:3333")), true);
   assert.equal(child.written.some((line) => line.includes("-gdb-set confirm off")), true, "握手命令要先发出去");
   const asyncAt = child.written.findIndex((line) => line.includes("-gdb-set mi-async on"));
@@ -182,6 +202,39 @@ test("MiSession：start → 命令排队 → 控制台输出归属当前请求 �
   assert.equal(running.class, "running");
   await session.stop();
   assert.equal(session.alive, false);
+});
+
+test("MiSession：中文 ELF 路径对 gdb 使用相对参数；文件加载报错时拒绝启动，不连接无符号目标", async () => {
+  const root = "D:\\JingYu\\Desktop\\插件测试\\采集板\\firmware";
+  const child = new FakeChild();
+  let seenCwd = "";
+  const started = MiSession.start({
+    gdb: "fake-gdb",
+    port: 3333,
+    elfPath: root + "\\build\\Debug\\adc9_acq.elf",
+    cwd: root,
+    spawner: (argv, cwd) => { seenCwd = cwd; return child; },
+    timeoutMs: 2000,
+  });
+  setTimeout(() => child.emit("(gdb)"), 0);
+  const session = await started;
+  assert.equal(seenCwd, root);
+  assert.equal(child.written.some((line) => line.includes('-file-exec-and-symbols "build/Debug/adc9_acq.elf"')), true, child.written.join(" | "));
+  await session.stop();
+
+  const broken = new FakeChild({ fileError: true });
+  await assert.rejects(
+    MiSession.start({
+      gdb: "fake-gdb",
+      port: 3333,
+      elfPath: root + "\\build\\Debug\\adc9_acq.elf",
+      cwd: root,
+      spawner: () => broken,
+      timeoutMs: 2000,
+    }),
+    /gdb 启动失败：加载 ELF 符号.*No such file or directory/u,
+  );
+  assert.equal(broken.written.some((line) => line.includes("-target-select")), false, "符号加载失败后不能继续连目标");
 });
 
 test("MiSession：-exec-next 之后 waitStopped 能等到停在哪一帧", async () => {
