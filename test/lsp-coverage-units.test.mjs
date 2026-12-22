@@ -69,3 +69,21 @@ test("S514：编译数据库后到/驱动变化时重启 clangd 会话，新会�
   assert.ok(client.includes("var ticker = window.setInterval(function () {"), "编辑器定时重新拉取诊断");
   assert.ok(client.includes("}, 1500);"), "定时刷新周期为 1.5 秒");
 });
+
+test("S515：编辑器与全部 LSP 路由都使用解析后的程序目录，不拿工作区根当编译数据库根", () => {
+  const host = readFileSync(new URL("../src/engine/lsp-client.ts", import.meta.url), "utf8");
+  const client = readFileSync(new URL("../client/src/01-core.js", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../src/engine/web-api.ts", import.meta.url), "utf8");
+  const codeView = client.indexOf("e(CodeView, {");
+  const readOnly = client.indexOf("readOnly: files.readOnly === true", codeView);
+  assert.ok(codeView > 0 && readOnly > codeView, "CodeView 调用点存在");
+  assert.ok(client.slice(codeView, readOnly).includes('typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir'), "编辑器用 /files 解析后的程序目录拼 file URI 与 LSP 请求");
+  const handler = api.indexOf("export async function handleWebApi");
+  for (const route of ["/lsp/status", "/lsp/request", "/lsp/apply-workspace-edit", "/lsp/diagnostics", "/lsp/stop"]) {
+    const start = api.indexOf('if (path === WEB_API_PREFIX + "' + route + '"', handler);
+    assert.ok(start > 0, route + " 路由存在");
+    const block = api.slice(start, start + 1300);
+    assert.ok(/const projectDir = firmwareProject\(/.test(block), route + " 必须先走 firmwareProject 解析程序目录");
+  }
+  assert.ok(host.includes("const compileNow = findCompileCommands(projectDir)"), "会话签名仍以程序目录为 projectDir");
+});

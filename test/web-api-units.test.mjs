@@ -150,6 +150,28 @@ test("handleWebApi：lsp/diagnostics 用 GET 也能通（S391）", async () => {
   assert.ok(Array.isArray(got.body.diagnostics), "要回 diagnostics 数组");
 });
 
+test("S515：workspace/firmware 两层布局的 LSP 状态按程序目录找编译数据库", async () => {
+  const box = tempEnv("lsp-firmware-layout");
+  const firmware = path.join(box.dir, "firmware");
+  fs.mkdirSync(path.join(firmware, "build", "Debug"), { recursive: true });
+  fs.writeFileSync(path.join(firmware, "adc.ioc"), "[Mcu]\nMcu.CPN=STM32C031F6P6\n");
+  fs.writeFileSync(path.join(firmware, "build", "Debug", "compile_commands.json"), "[]");
+  try {
+    const got = await handleWebApi({
+      method: "GET",
+      path: WEB_API_PREFIX + "/lsp/status",
+      query: { projectDir: box.dir },
+      deps: { subprocess: fakeSubprocess, env: box.env },
+    });
+    assert.equal(got.status, 200);
+    assert.equal(got.body.ok, true);
+    assert.equal(got.body.lsp.compileCommands.found, true, "不能只在 workspace 根下找 build/Debug");
+    assert.equal(got.body.lsp.compileCommands.path, path.join(firmware, "build", "Debug", "compile_commands.json"));
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test("handleWebApi：GET /config 返回快照，方法不对 405", async () => {
   const box = tempEnv("dispatch");
   const deps = { subprocess: fakeSubprocess, env: box.env };

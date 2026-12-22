@@ -1310,13 +1310,15 @@ export async function handleWebApi(input: {
     /* GET 带 query、POST 带 body：两种都认（面板语言服务卡用 GET）。 */
     const fromQuery = typeof query["projectDir"] === "string" ? query["projectDir"] : "";
     const fromBody = typeof parsed.value.projectDir === "string" ? parsed.value.projectDir : "";
-    const projectDir = fromQuery !== "" ? fromQuery : fromBody !== "" ? fromBody : process.cwd();
+    const projectDir = firmwareProject(fromQuery !== "" ? fromQuery : fromBody !== "" ? fromBody : process.cwd());
     return ok({ lsp: lspStatus(projectDir), capabilities: lspServerCapabilities(projectDir) });
   }
   if (path === WEB_API_PREFIX + "/lsp/request") {
     if (method !== "POST") return fail(405, "lsp/request 只接受 POST");
     const payload = parsed.value;
-    const projectDir = String(payload?.projectDir ?? "").trim();
+    /* S515：与 build/source/files 一样先解析程序目录；workspace/firmware 两层布局时不能让
+       clangd 的 rootUri 与 compile_commands 留在 workspace 根。 */
+    const projectDir = firmwareProject(String(payload?.projectDir ?? "").trim());
     const lspMethod = String(payload?.method ?? "").trim();
     if (projectDir === "" || lspMethod === "") return fail(400, "需要 projectDir 与 method");
     const params = typeof payload?.params === "object" && payload.params !== null ? payload.params : {};
@@ -1328,7 +1330,7 @@ export async function handleWebApi(input: {
   if (path === WEB_API_PREFIX + "/lsp/apply-workspace-edit") {
     if (method !== "POST") return fail(405, "lsp/apply-workspace-edit 只接受 POST");
     const payload = parsed.value;
-    const projectDir = String(payload?.projectDir ?? "").trim();
+    const projectDir = firmwareProject(String(payload?.projectDir ?? "").trim());
     const edit = payload?.edit;
     if (projectDir === "" || typeof edit !== "object" || edit === null) return fail(400, "需要 projectDir 与 edit");
     const out = applyWorkspaceEdit(projectDir, edit);
@@ -1337,14 +1339,14 @@ export async function handleWebApi(input: {
   }
   if (path === WEB_API_PREFIX + "/lsp/diagnostics") {
     /* 面板按 GET 拉诊断；以前 GET 会被通用动词门挡成 405，现按双动词处理（S391）。 */
-    const projectDir = String(query["projectDir"] ?? parsed.value?.projectDir ?? "").trim();
+    const projectDir = firmwareProject(String(query["projectDir"] ?? parsed.value?.projectDir ?? "").trim());
     if (projectDir === "") return fail(400, "需要 projectDir");
     return ok({ diagnostics: lspDiagnostics(projectDir) });
   }
   if (path === WEB_API_PREFIX + "/lsp/stop") {
     if (method !== "POST") return fail(405, "lsp/stop 只接受 POST");
     const payload = parsed.value;
-    const projectDir = String(payload?.projectDir ?? "").trim();
+    const projectDir = firmwareProject(String(payload?.projectDir ?? "").trim());
     if (projectDir === "") return fail(400, "需要 projectDir");
     return ok(stopLsp(projectDir));
   }

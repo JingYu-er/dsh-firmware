@@ -12093,7 +12093,9 @@ function waveRobustRange(rows, channelCount) {
             ),
             e(CodeView, {
               key: "code",
-              projectDir: projectDir,
+              /* S515：工作区根可能在 firmware/ 的上一层；/files 已把程序目录解析到 files.rootDir，
+                 编辑器必须用这个目录拼 LSP 的源文件 URI，否则 clangd 会去索引不存在的 <工作区>/Core/Src。 */
+              projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir),
               readOnly: files.readOnly === true,
               loading: files.list === null,
               /* /file 回的是 { lines, totalLines } 结构，内核要的是整段文本；草稿是这里唯一可编辑的那份（S249）。 */

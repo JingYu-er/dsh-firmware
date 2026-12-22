@@ -1,7 +1,14 @@
 # 开发笔记（原 README）
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；以下记录保留当时写作口径。
-> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；S513、S514 是 0.2.4 之后的未发布修复。以下记录保留当时写作口径。
+> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；S513–S515 是 0.2.4 之后的未发布修复。以下记录保留当时写作口径。
+## 2026-12-22：构建通过但仍有红波浪线——工作区根与 firmware 程序目录混用（S515）
+
+- 续 S514：用户重载/重启后说点构建已通过，但编辑器仍显示红点；新截图是 `#include "main.h"` 红色波浪线。不能只再归咎会话过期。现场用当前 DSH 宿主 4212 的 API 查：`/lsp/diagnostics?projectDir=D:\JingYu\Desktop\插件测试\采集板` 返回 21 条错误（`'main.h' file not found`、`Unknown type name 'ADC_HandleTypeDef'`、`Unknown type name 'UART_HandleTypeDef'`），URI 是 `file:///D:/JingYu/Desktop/插件测试/采集板/Core/Src/main.c`；而实际文件是 `...\采集板\firmware\Core\Src\main.c`。同一时刻 `lsp/status?projectDir=采集板\firmware` 返回 `compileCommands.found=true`，实跑 clangd 对新路径 hover=`ADC_HandleTypeDef`、diagnostics=0。
+- 根因：DSH 会话工作区是父目录 `采集板`（其 `.dsh-firmware/workspace.conf` 写 `project=firmware`）。后端 `/files`、`/source`、`/build` 等都通过 `firmwareProject()` / `resolveProjectLayout(root).firmwareDir` 解析到程序目录并构建成功；前端 `useFiles` 也把 `/files` 返回的 `projectDir` 存为 `files.rootDir`，`DebugPage` 已用 `files.rootDir || projectDir`，但中间编辑器 `e(CodeView, { projectDir: projectDir, ... })` 仍传会话工作区根；LSP 五条路由（status/request/apply-workspace-edit/diagnostics/stop）也从原始请求取根目录，没走 `firmwareProject()`。因此 clangd 以 `采集板` 为 rootUri，在根本身找不到 `build/Debug/compile_commands.json`，索引了不存在的 `采集板/Core/Src/main.c`；与 S514 的“旧会话没有 query-driver”叠加看起来相同，但即使会话是最新、构建成功，目录错了仍会全红。不是 F1/DFP 问题。
+- 修复：`client/src/01-core.js` 的 CodeView 调用改为 `projectDir: (typeof files.rootDir === "string" && files.rootDir !== "" ? files.rootDir : projectDir)`，与 DebugPage 一致；LSP 请求由编辑器用解析后的 firmware 根构造真实 file URI。`src/engine/web-api.ts` 的 `/lsp/status`、`/lsp/request`、`/lsp/apply-workspace-edit`、`/lsp/diagnostics`、`/lsp/stop` 全部先经 `firmwareProject(rawProjectDir)` 解析程序目录，再交给 lspClient；工作区根和程序根重复解析均幂等（firmware 为根自身），ESP32/单目录工程不变。S514 的会话签名/重建/文档重放逻辑保留。
+- 验证：`test/web-api-units.test.mjs` 新增 S515 用例：临时 workspace 下建 `firmware/adc.ioc` 与 `firmware/build/Debug/compile_commands.json`，以 workspace 根调 `/lsp/status`，断言找到 firmware 下的 compileCommands；`test/lsp-coverage-units.test.mjs` 新增 S515 断言 CodeView 用 files.rootDir 且五条 LSP 路由块含 firmwareProject。用新构建的 `lib/engine/web-api.js::handleWebApi` 对真实 `采集板` 根调 status → 200、compileCommands.path 指向 `采集板\firmware\build\Debug\compile_commands.json`；对解析后真实 firmware 根运行新会话，`Core\Src\main.c:43` hover 返回 `Type: ADC_HandleTypeDef`、诊断 URI 是 firmware 内真实文件、items=0。全量 `npm test` **131 套件 / 1725 项通过 / 0 失败**，build/typecheck 通过；`test:size` **2729.4 KB / 10186.0 KB / 394 个文件**；`test:pack` 通过。运行中的 DSH 需重载插件/重启后使用新客户端与后端。
+
 ## 2026-12-22：重建工程后 clangd 仍把 HAL 类型猜成 int（S514）
 
 - 现象：用户在另一会话重建的工程里看到大量假类型错误。编辑器里 `ADC_HandleTypeDef hadc1;` 标红，hover 写 `variable 'hadc1'` / `Type: 'int'` / `public: int hadc1`。用户问是不是插件只兼容 F1；这不是 DFP/SVD 支持表问题，而是 `src/engine/lsp-client.ts` 的 clangd 会话没有跟随编译数据库生命周期更新。
