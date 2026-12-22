@@ -84,6 +84,7 @@ const suites = [
   "assist-units.test.mjs",
   "cache-gc-units.test.mjs",
   "dfp-units.test.mjs",
+  "project-create-dfp-units.test.mjs",
   "assets-units.test.mjs",
   "data-assets-units.test.mjs",
   "probe-error-units.test.mjs",
@@ -192,6 +193,9 @@ function tail(out, n) {
 // 单测不许把「最近用过的工程」写进开发机真实的 ~/.dsh-stm32：resolveProjectDir 每跑一次都会记一笔，
 // 于是 web-api 的「缺参数回 400」用例会被本机备忘变成 200。整轮换到临时根目录。
 const memoHome = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stm32-units-home-"));
+// 运行期 SVD 已统一从 Keil DFP 读取；单测默认绝不能读到开发机真实 DFP 缓存，
+// 否则同一断言在有/无缓存的机器上结果不同。需要 DFP 的用例自己指到夹具或临时根。
+const emptyDfpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stm32-units-dfp-"));
 
 /**
  * 从套件输出里挑出失败用例的名字与断言摘要。
@@ -255,7 +259,7 @@ for (const name of suites) {
       // search-roots 的"默认候选"断言会因此变红）；toolchain-units 自己会清掉这个变量再测配置读取。
       // 这些是离线单测：默认让历史事实/SVD/工程用例显式读 test/fixtures 的历史比对快照。
       // 快照不是运行时资产；data-assets-units 自己清掉覆盖，验证默认派生/缓存路径。
-      env: { ...process.env, DSH_STM32_ASSETS: path.join(fileURLToPath(new URL("..", import.meta.url)), "test", "fixtures", "upstream-derived"), DSH_STM32_NO_CONFIG: "1", DSH_STM32_HOME: memoHome },
+      env: { ...process.env, DSH_STM32_ASSETS: path.join(fileURLToPath(new URL("..", import.meta.url)), "test", "fixtures", "upstream-derived"), DSH_STM32_NO_CONFIG: "1", DSH_STM32_HOME: memoHome, DSH_STM32_DFP: emptyDfpRoot },
     });
   } catch (error) {
     out = String(error.stdout ?? "") + String(error.stderr ?? "");

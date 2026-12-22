@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,9 +6,13 @@ import { join } from "node:path";
 
 import { filterSvdPeripherals, readSvdTree, readIocMcuName, lineOfChip, readIocChip } from "../lib/engine/svd-tree.js";
 import { loadSvdForChip } from "../lib/data/svd.js";
+import { makeF1DfpFixture } from "./svd-dfp-fixture.mjs";
 
 const projectDir = "D:/JingYu/Desktop/c8t6_vscode_test/demo/program";
-const noDfpEnv = { ...process.env, DSH_STM32_DFP: join(projectDir, "definitely-not-installed") };
+const F1_DFP = makeF1DfpFixture();
+after(() => F1_DFP.cleanup());
+/** 运行期只从 DFP 读 SVD；用离线临时 DFP，绝不能落到开发机缓存或触发联网。 */
+const runtimeEnv = { ...process.env, DSH_STM32_DFP: F1_DFP.root, DSH_STM32_ASSETS: join(projectDir, "definitely-not-installed") };
 
 test("SVD 树：从 .ioc 型号找到器件行，并裁出外设/寄存器/位域", () => {
   assert.equal(lineOfChip("STM32F103C8T6"), "103");
@@ -16,7 +20,7 @@ test("SVD 树：从 .ioc 型号找到器件行，并裁出外设/寄存器/位�
   assert.equal(lineOfChip("nonsense"), "");
   const chip = readIocChip(projectDir);
   assert.equal(chip, "STM32F103C8T6");
-  const tree = readSvdTree(projectDir, { env: noDfpEnv });
+  const tree = readSvdTree(projectDir, { env: runtimeEnv });
   assert.equal(tree.ok, true);
   assert.equal(tree.line, "103");
   assert.equal(readIocMcuName(projectDir), "STM32F103C(8-B)Tx");
@@ -28,7 +32,9 @@ test("SVD 树：从 .ioc 型号找到器件行，并裁出外设/寄存器/位�
     assert.ok(!tree.peripherals.some((item) => item.name === "GPIOD"));
     assert.ok(tree.hidden.includes("GPIOD"));
   } else {
-    assert.ok(tree.peripherals.length >= 40, "没有 db 时回退整族 SVD");
+    // 小型离线 DFP 夹具只有 5 个外设；没有裁剪时原样返回整份器件 SVD。
+    assert.equal(tree.peripherals.length, 5);
+    assert.equal(tree.source, "dfp");
   }
   const gpio = tree.peripherals.find((item) => item.name === "GPIOA");
   assert.ok(gpio !== undefined);
@@ -66,9 +72,9 @@ test("SVD 树：纯过滤器只保留芯片真实端口与 IP", () => {
 });
 
 test("SVD 树：按外设过滤只回一个，未知型号给原因", () => {
-  const one = readSvdTree(projectDir, { peripheral: "USART1", env: noDfpEnv });
+  const one = readSvdTree(projectDir, { peripheral: "USART1", env: runtimeEnv });
   assert.equal(one.peripherals.length, 1);
-  const unknown = readSvdTree(projectDir.replace("program", "no-such-dir"), { env: noDfpEnv });
+  const unknown = readSvdTree(projectDir.replace("program", "no-such-dir"), { env: runtimeEnv });
   assert.equal(unknown.ok, false);
   assert.ok(unknown.message.length > 0);
 });

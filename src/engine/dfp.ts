@@ -216,29 +216,75 @@ function flag(value: string | undefined): boolean {
   return value === "1" || value?.toLowerCase() === "true";
 }
 
-/** 解析 .pdsc 里的所有 <device>；family 级 <processor Dcore> 作为缺省内核。 */
-export function parsePdscDevices(xml: string): DfpDevice[] {
-  const familyHead = /<family\b([^>]*)>/u.exec(xml)?.[1] ?? "";
-  const familyAttrs = attrs(familyHead);
-  const familyName = familyAttrs["Dfamily"] ?? "";
-  const firstProcessor = /<processor\b([^>]*)>/u.exec(xml)?.[1] ?? "";
-  const familyProcessor = attrs(firstProcessor);
-  const familyCore = familyProcessor["Dcore"] ?? "";
-  const familyCoreVersion = familyProcessor["DcoreVersion"] ?? "";
+interface DfpDefaults {
+  processor: Record<string, string>;
+  debug: Record<string, string>;
+  compile: Record<string, string>;
+  books: DfpBook[];
+}
 
+function firstTagAttrs(text: string, tag: string): Record<string, string> {
+  const matched = new RegExp("<" + tag + "\\b([^>]*)>", "u").exec(text);
+  return matched === null ? {} : attrs(matched[1] ?? "");
+}
+
+function readBooks(text: string): DfpBook[] {
+  const books: DfpBook[] = [];
+  for (const item of text.matchAll(/<book\b([^>]*)\/?>/gu)) {
+    const a = attrs(item[1] ?? "");
+    books.push({ name: a["name"] ?? "", title: a["title"] ?? "" });
+  }
+  return books;
+}
+
+function mergeBooks(...groups: readonly (readonly DfpBook[])[]): DfpBook[] {
+  const seen = new Set<string>();
+  const merged: DfpBook[] = [];
+  for (const group of groups) {
+    for (const book of group) {
+      const key = book.name + "\u0000" + book.title;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(book);
+    }
+  }
+  return merged;
+}
+
+function readDefaults(text: string): DfpDefaults {
+  return {
+    processor: firstTagAttrs(text, "processor"),
+    debug: firstTagAttrs(text, "debug"),
+    compile: firstTagAttrs(text, "compile"),
+    books: readBooks(text),
+  };
+}
+
+function withDefaults(parent: DfpDefaults, own: DfpDefaults): DfpDefaults {
+  return {
+    processor: { ...parent.processor, ...own.processor },
+    debug: { ...parent.debug, ...own.debug },
+    compile: { ...parent.compile, ...own.compile },
+    books: mergeBooks(parent.books, own.books),
+  };
+}
+
+const SUBFAMILY_XML = /<subFamily\b([^>]*)>([\s\S]*?)<\/subFamily>/gu;
+
+function parseDeviceBlocks(text: string, defaults: DfpDefaults, familyName: string): DfpDevice[] {
   const devices: DfpDevice[] = [];
-  for (const match of xml.matchAll(/<device\b([^>]*)>([\s\S]*?)<\/device>/gu)) {
+  for (const match of text.matchAll(/<device\b([^>]*)>([\s\S]*?)<\/device>/gu)) {
     const head = attrs(match[1] ?? "");
     const body = match[2] ?? "";
     const name = head["Dname"] ?? "";
     if (name === "") continue;
-    const processor = attrs(/<processor\b([^>]*)>/u.exec(body)?.[1] ?? "");
-    const compile = attrs(/<compile\b([^>]*)>/u.exec(body)?.[1] ?? "");
-    const debug = attrs(/<debug\b([^>]*)>/u.exec(body)?.[1] ?? "");
+    const processor = { ...defaults.processor, ...firstTagAttrs(body, "processor") };
+    const compile = { ...defaults.compile, ...firstTagAttrs(body, "compile") };
+    const debug = { ...defaults.debug, ...firstTagAttrs(body, "debug") };
     const memories: DfpMemory[] = [];
     for (const item of body.matchAll(/<memory\b([^>]*)\/?>/gu)) {
       const a = attrs(item[1] ?? "");
-      memories.push({ id: a["id"] ?? "", start: numberValue(a["start"]), size: numberValue(a["size"]) });
+      memories.push({ id: a["id"] || a["name"] || "", start: numberValue(a["start"]), size: numberValue(a["size"]) });
     }
     const algorithms: DfpAlgorithm[] = [];
     for (const item of body.matchAll(/<algorithm\b([^>]*)\/?>/gu)) {
@@ -250,11 +296,6 @@ export function parsePdscDevices(xml: string): DfpDevice[] {
         isDefault: flag(a["default"]),
       });
     }
-    const books: DfpBook[] = [];
-    for (const item of body.matchAll(/<book\b([^>]*)\/?>/gu)) {
-      const a = attrs(item[1] ?? "");
-      books.push({ name: a["name"] ?? "", title: a["title"] ?? "" });
-    }
     const features: DfpFeature[] = [];
     for (const item of body.matchAll(/<feature\b([^>]*)\/?>/gu)) {
       const a = attrs(item[1] ?? "");
@@ -263,8 +304,8 @@ export function parsePdscDevices(xml: string): DfpDevice[] {
     devices.push({
       name,
       family: familyName,
-      core: processor["Dcore"] ?? familyCore,
-      coreVersion: processor["DcoreVersion"] ?? familyCoreVersion,
+      core: processor["Dcore"] ?? "",
+      coreVersion: processor["DcoreVersion"] ?? "",
       clockHz: numberValue(processor["Dclock"]),
       fpu: flag(processor["Dfpu"]),
       mpu: flag(processor["Dmpu"]),
@@ -275,21 +316,67 @@ export function parsePdscDevices(xml: string): DfpDevice[] {
       debugAp: debug["__ap"] ?? "",
       memories,
       algorithms,
-      books,
+      books: mergeBooks(defaults.books, readBooks(body)),
       features,
     });
   }
   return devices;
 }
 
-/** 长前缀匹配：STM32F103C8T6 → DFP 里的 STM32F103C8。 */
+/**
+ * 解析 .pdsc 里的所有 <device>。
+ *
+ * CMSIS PDSC 允许 family / subFamily 提供 processor、debug、compile、book 的缺省值，
+ * 新型号（例如 C0）通常把 <debug svd="..."> 写在 subFamily 上，具体 <device> 只列
+ * memory / algorithm / feature。因此按层级合并属性，不能只扫描 <device> 元素内部。
+ */
+export function parsePdscDevices(xml: string): DfpDevice[] {
+  const familyMatch = /<family\b([^>]*)>([\s\S]*?)<\/family>/u.exec(xml);
+  const familyHead = familyMatch?.[1] ?? /<family\b([^>]*)>/u.exec(xml)?.[1] ?? "";
+  const familyBody = familyMatch?.[2] ?? xml;
+  const familyAttrs = attrs(familyHead);
+  const familyName = familyAttrs["Dfamily"] ?? "";
+  // family 自身的缺省值：去掉嵌套的 subFamily/device 后再读取，避免把第一条子族数据当成 family 缺省。
+  const familyOnly = familyBody
+    .replace(/<subFamily\b[^>]*>[\s\S]*?<\/subFamily>/gu, "")
+    .replace(/<device\b[^>]*>[\s\S]*?<\/device>/gu, "");
+  const familyDefaults = readDefaults(familyOnly);
+  const devices: DfpDevice[] = [];
+  for (const familyParts of familyBody.matchAll(SUBFAMILY_XML)) {
+    const subBody = familyParts[2] ?? "";
+    const subOnly = subBody.replace(/<device\b[^>]*>[\s\S]*?<\/device>/gu, "");
+    const inherited = withDefaults(familyDefaults, readDefaults(subOnly));
+    devices.push(...parseDeviceBlocks(subBody, inherited, familyName));
+  }
+  const directDevices = familyBody.replace(SUBFAMILY_XML, "");
+  devices.push(...parseDeviceBlocks(directDevices, familyDefaults, familyName));
+  return devices;
+}
+
+/** DFP 的 Dname 可用小写 x 作单个字符通配：STM32C031F6Px ↔ STM32C031F6P6。 */
+function dfpNameMatches(pattern: string, wanted: string): boolean {
+  if (pattern.includes("x")) {
+    const expression = pattern
+      .split("x")
+      .map((part) => part.toUpperCase().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+      .join("[A-Z0-9]");
+    return new RegExp("^" + expression, "u").test(wanted);
+  }
+  return wanted.startsWith(pattern.toUpperCase());
+}
+
+/**
+ * 按型号选 DFP 基础器件。
+ *
+ * 兼容旧式长前缀（STM32F103C8T6 → STM32F103C8）和带 x 通配的 Dname
+ * （STM32C031F6P6 → STM32C031F6Px）；多候选时选择 Dname 最长者。
+ */
 export function selectDfpDevice(xml: string, part: string): DfpDevice | null {
   const wanted = part.trim().toUpperCase();
   if (wanted === "") return null;
   let best: DfpDevice | null = null;
   for (const device of parsePdscDevices(xml)) {
-    const name = device.name.toUpperCase();
-    if (wanted.startsWith(name) && (best === null || name.length > best.name.length)) best = device;
+    if (dfpNameMatches(device.name, wanted) && (best === null || device.name.length > best.name.length)) best = device;
   }
   return best;
 }

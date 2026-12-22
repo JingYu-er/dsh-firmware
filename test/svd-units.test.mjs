@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 import {
   SVD_FULL_PROFILE_HINT,
@@ -31,6 +31,7 @@ import {
 } from "../lib/data/svd.js";
 
 import { FIXTURES, FIXTURE_ASSETS, FIXTURE_PROJECT, fakeBinDirs } from "./fixtures.mjs";
+import { makeF1DfpFixture } from "./svd-dfp-fixture.mjs";
 
 import { debugSessions } from "../lib/engine/debug-session.js";
 import { ensureSession } from "../lib/engine/probe-session.js";
@@ -55,6 +56,8 @@ const SVD_BADLINE = join(FIXTURES, "svd", "badline");
 const SVD_NOWHERE = join(FIXTURES, "svd", "definitely-not-installed");
 /** 测试永远不读开发机真实 DFP 缓存：显式指到不存在的目录。 */
 const NO_DFP = join(FIXTURES, "dfp", "definitely-not-installed");
+const F1_DFP = makeF1DfpFixture();
+after(() => F1_DFP.cleanup());
 
 const flatEnv = { DSH_STM32_ASSETS: SVD_FLAT, DSH_STM32_DFP: NO_DFP };
 const versionedEnv = { DSH_STM32_ASSETS: SVD_VERSIONED, DSH_STM32_DFP: NO_DFP };
@@ -62,6 +65,8 @@ const badlineEnv = { DSH_STM32_ASSETS: SVD_BADLINE, DSH_STM32_DFP: NO_DFP };
 const nowhereEnv = { DSH_STM32_ASSETS: SVD_NOWHERE, DSH_STM32_DFP: NO_DFP };
 /** 现有夹具资源包：只有 core profile、没有 svd 目录（验证"只装了 core"的提示）。 */
 const coreEnv = { DSH_STM32_ASSETS: FIXTURE_ASSETS, DSH_STM32_DFP: NO_DFP };
+/** 运行期 loadSvdForChip 只读 DFP：真实工具路径使用最小 F1 DFP 夹具，不触发联网。 */
+const dfpEnv = { ...process.env, DSH_STM32_DFP: F1_DFP.root, DSH_STM32_ASSETS: SVD_FLAT, DSH_STM32_OFFLINE: "" };
 
 const LINE = "103";
 
@@ -497,21 +502,22 @@ async function startToolSession(options = {}) {
   };
 }
 
-/** 临时把 DSH_STM32_ASSETS 指到某个夹具根（工具内部读的是 process.env）。 */
-async function withAssets(dir, fn) {
-  const previous = process.env.DSH_STM32_ASSETS;
-  const previousDfp = process.env.DSH_STM32_DFP;
-  process.env.DSH_STM32_ASSETS = dir;
-  process.env.DSH_STM32_DFP = NO_DFP;
+/** 工具内部读 process.env：运行期统一走 DFP 夹具；另一个分支模拟离线且完全无 DFP。 */
+async function withEnv(overrides, fn) {
+  const keys = ["DSH_STM32_ASSETS", "DSH_STM32_DFP", "DSH_STM32_OFFLINE"];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, overrides);
   try {
     return await fn();
   } finally {
-    if (previous === undefined) delete process.env.DSH_STM32_ASSETS;
-    else process.env.DSH_STM32_ASSETS = previous;
-    if (previousDfp === undefined) delete process.env.DSH_STM32_DFP;
-    else process.env.DSH_STM32_DFP = previousDfp;
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
   }
 }
+const withDfp = (fn) => withEnv({ DSH_STM32_ASSETS: SVD_FLAT, DSH_STM32_DFP: F1_DFP.root, DSH_STM32_OFFLINE: "" }, fn);
+const withNoDfp = (fn) => withEnv({ DSH_STM32_ASSETS: SVD_NOWHERE, DSH_STM32_DFP: NO_DFP, DSH_STM32_OFFLINE: "1" }, fn);
 
 function makeToolContext(subprocessService) {
   const map = new Map();
@@ -613,7 +619,7 @@ test("planRegReads：GPIOZ.ODR 这种「外设.寄存器」写错 → 错误里�
   assert.match(plan.errors[0], /可用外设（前 10 个）：GPIOA、GPIOC/u);
 });
 
-test("planRegReads：未知寄存器 → 列出该外设已知寄存器；没有 SVD 时符号名给 full profile 提示", () => {
+test("planRegReads：未知寄存器 → 列出该外设已知寄存器；没有 SVD 时符号名给 DFP 提示", () => {
   const device = loadSvdForLine(LINE, flatEnv);
   const badRegister = planWith(["GPIOC.XYZ"], device);
   assert.match(badRegister.errors[0], /外设 GPIOC 里没有寄存器 XYZ/u);
@@ -622,12 +628,12 @@ test("planRegReads：未知寄存器 → 列出该外设已知寄存器；没有
   const noSvd = planWith(["GPIOC.ODR"], null);
   assert.equal(noSvd.targets.length, 0);
   assert.match(noSvd.errors[0], /不是物理地址/u);
-  assert.match(noSvd.errors[0], /SVD 只在 profile=full/u);
+  assert.match(noSvd.errors[0], /DFP SVD/u);
 
   const addressOnly = planWith(["0x4001100C"], null);
   assert.deepEqual(addressOnly.errors, [], "没有 SVD 也要能按纯地址读");
   assert.equal(addressOnly.targets[0].name, "0x4001100C");
-  assert.match(addressOnly.notes.join("\n"), /SVD 只在 profile=full/u);
+  assert.match(addressOnly.notes.join("\n"), /DFP SVD/u);
 });
 
 test("planRegReads：重复 ref 与同地址别名只读一次（并说明）", () => {
@@ -664,26 +670,27 @@ test("formatBits / decorateSamples / describeRegSample：置位位域与读不�
   assert.match(describeRegSample(samples[2]), /（读不到）$/u);
 });
 
-test("resolveProjectSvd：.ioc 型号 → line（SVD 在） / 没装 SVD → 提示 full profile", () => {
-  const withSvd = resolveProjectSvd(FIXTURE_PROJECT, flatEnv);
+test("resolveProjectSvd：.ioc 型号 → 已缓存 DFP SVD / 没装 DFP → 提示自动下载", () => {
+  const withSvd = resolveProjectSvd(FIXTURE_PROJECT, dfpEnv);
   assert.equal(withSvd.cpn, "STM32F103C8T6");
   assert.equal(withSvd.line, "103");
   assert.notEqual(withSvd.device, null);
   assert.equal(withSvd.device.device, "STM32F103xx");
-  assert.match(withSvd.note, /SVD line=103/u);
+  assert.match(withSvd.note, /位域解释来自 DFP Keil\.STM32F1xx_DFP@2\.4\.1-test/u);
   assert.match(withSvd.note, /5 个外设/u);
   assert.match(withSvd.note, /21 个寄存器/u);
 
   const withoutSvd = resolveProjectSvd(FIXTURE_PROJECT, nowhereEnv);
   assert.equal(withoutSvd.line, "103", "型号里能推断出 line，但文件读不到");
   assert.equal(withoutSvd.device, null);
-  assert.match(withoutSvd.note, /SVD 只在 profile=full/u);
+  assert.match(withoutSvd.note, /DFP SVD 读不到/u);
+  assert.match(withoutSvd.note, /stm32_dfp fetch/u);
 });
 
 test("execute：符号名 + 地址混着传 → 每条样本带 ref/name/fields，位域按 SVD 解释（假 subprocess）", async () => {
   const session = await startToolSession({ values: { "0x4001100c": "00000020", "0x40010800": "00000001", "0x40021000": "00000003" } });
   try {
-    const value = await withAssets(SVD_FLAT, () =>
+    const value = await withDfp(() =>
       runRegsTool(["GPIOC.ODR", "0x40010800", "RCC.CR"], { subprocess: session.fake.service }),
     );
     assert.equal(value.report.ok, true, value.report.message + " / " + value.report.errors.join(" | "));
@@ -702,7 +709,7 @@ test("execute：符号名 + 地址混着传 → 每条样本带 ref/name/fields�
     assert.equal(value.report.samples[2].name, "RCC.CR");
     assert.deepEqual(value.report.samples[2].fields.map((field) => field.name), ["HSION", "HSIRDY"]);
     assert.match(value.message, /读到 3 个寄存器/u);
-    assert.match(value.report.notes.join("\n"), /SVD line=103/u);
+    assert.match(value.report.notes.join("\n"), /位域解释来自 DFP Keil\.STM32F1xx_DFP@2\.4\.1-test/u);
   } finally {
     await session.close();
   }
@@ -711,7 +718,7 @@ test("execute：符号名 + 地址混着传 → 每条样本带 ref/name/fields�
 test("execute：只给 GPIOC → dump 6 个寄存器并逐条解释（含 ODR 位域）", async () => {
   const session = await startToolSession({ values: { "0x4001100c": "00000020" } });
   try {
-    const value = await withAssets(SVD_FLAT, () => runRegsTool(["GPIOC"], { subprocess: session.fake.service }));
+    const value = await withDfp(() => runRegsTool(["GPIOC"], { subprocess: session.fake.service }));
     assert.equal(value.report.ok, true, value.report.message);
     assert.equal(value.report.samples.length, 6);
     assert.deepEqual(value.report.samples.map((sample) => sample.name), ["GPIOC.CRL", "GPIOC.CRH", "GPIOC.IDR", "GPIOC.ODR", "GPIOC.BSRR", "GPIOC.BRR"]);
@@ -729,14 +736,14 @@ test("execute：只给 GPIOC → dump 6 个寄存器并逐条解释（含 ODR �
 test("execute：没有 SVD 时回退纯地址模式（不报错，name=地址，fields 空）", async () => {
   const session = await startToolSession({ values: { "0x4001100c": "00000020" } });
   try {
-    const value = await withAssets(SVD_NOWHERE, () => runRegsTool(["0x4001100C"], { subprocess: session.fake.service }));
+    const value = await withNoDfp(() => runRegsTool(["0x4001100C"], { subprocess: session.fake.service }));
     assert.equal(value.report.ok, true, value.report.message);
     assert.equal(value.report.samples.length, 1);
     assert.equal(value.report.samples[0].name, "0x4001100C");
     assert.equal(value.report.samples[0].ref, "0x4001100C");
     assert.deepEqual(value.report.samples[0].fields, []);
     assert.equal(value.report.samples[0].value, "0x00000020");
-    assert.match(value.report.notes.join("\n"), /SVD 只在 profile=full/u);
+    assert.match(value.report.notes.join("\n"), /DFP SVD/u);
     assert.match(value.message, /读到 1 个地址/u, "纯地址模式的文案还是「个地址」");
   } finally {
     await session.close();
@@ -747,11 +754,11 @@ test("execute：未知符号 → 直接失败并列出可用外设，且一个�
   await debugSessions.stop("D2 单测重置");
   const fake = makeSubprocess({ tclPort: 4446 });
   debugSessions.configure(fake.service, BIN_DIRS);
-  const value = await withAssets(SVD_FLAT, () => runRegsTool(["GPIOZ.ODR"], { subprocess: fake.service }));
+  const value = await withDfp(() => runRegsTool(["GPIOZ.ODR"], { subprocess: fake.service }));
   assert.equal(value.report.ok, false);
   assert.deepEqual(value.report.samples, []);
   assert.match(value.report.errors[0], /没有外设 GPIOZ/u);
   assert.match(value.report.errors[0], /可用外设（前 10 个）/u);
-  assert.match(value.report.notes.join("\n"), /SVD line=103/u);
+  assert.match(value.report.notes.join("\n"), /位域解释来自 DFP Keil\.STM32F1xx_DFP@2\.4\.1-test/u);
   assert.equal(fake.spawned.length, 0, "解析失败就不该起 openocd");
 });

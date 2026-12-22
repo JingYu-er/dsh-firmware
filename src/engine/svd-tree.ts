@@ -1,17 +1,17 @@
 /**
- * SVD 外设树：把 DFP 缓存或内置资源里的 SVD 读成「外设 → 寄存器 → 位域」。
+ * SVD 外设树：把按型号缓存的 Keil DFP SVD 读成「外设 → 寄存器 → 位域」。
  *
- * 数据源优先级：
- *   1. 已缓存的 DFP（stm32_dfp fetch 过）——最贴近芯片真实寄存器；
- *   2. 内置 JSON 资源（assets/device/<family>/svd/<line>.json）——离线兜底。
+ * 所有 STM32 系列统一使用 DFP；缺缓存由 prepareSvdForChip 按型号首次下载并缓存，
+ * 不再回退 F1 精简 JSON 或芯片白名单。
  *
  * SVD 本身是整族共享的，返回前统一按 CubeMX DB 的 MCU 事实裁剪。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { filterSvdDeviceByMcu, loadSvdForChip } from "../data/svd.js";
+import type { ChipSvdLoad } from "../data/svd.js";
+import { dfpPackNameForPart, dfpRootInfo, ensureDfpForPart, findCachedDfp } from "./dfp.js";
 
 export { filterSvdPeripherals, svdPeripheralAvailable } from "../data/svd-filter.js";
 
@@ -42,8 +42,8 @@ export interface SvdTree {
   family: string;
   peripherals: SvdPeripheral[];
   message: string;
-  /** 数据源：dfp=已缓存 DFP；assets=内置 JSON；none=都没读到。 */
-  source: "dfp" | "assets" | "none";
+  /** 数据源：dfp=已缓存 DFP；none=本机没有可用 DFP SVD。 */
+  source: "dfp" | "none";
   /** 外设清单是否按本机 CubeMX DB 的 IP 事实裁剪过；none = 没找到 db，返回整族 SVD。 */
   filterSource: "db" | "none";
   /** 被裁掉、这颗芯片上不存在的外设名。 */
@@ -90,11 +90,6 @@ export function readIocMcuName(projectDir: string): string {
 export function lineOfChip(chip: string): string {
   const matched = /^STM32([A-Z])(\d{3})/u.exec(chip.toUpperCase());
   return matched === null || matched[2] === undefined ? "" : matched[2];
-}
-
-/** 资源包根：<插件>/assets/device（开发态与打包后同构）。 */
-export function assetsRoot(): string {
-  return join(fileURLToPath(new URL("../../", import.meta.url)), "assets", "device");
 }
 
 /** 读整棵树；寄存器/位域按需裁剪（面板一次展开一个外设也够用）。 */
@@ -149,4 +144,72 @@ export function readSvdTree(
     filterSource: filtered.filterSource,
     hidden: filtered.hidden,
   };
+}
+
+export interface PrepareSvdOptions {
+  env?: NodeJS.ProcessEnv;
+  root?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface PreparedSvd {
+  readonly ok: boolean;
+  readonly loaded: ChipSvdLoad;
+  readonly downloaded: boolean;
+  readonly message: string;
+}
+
+/**
+ * 按实际型号准备 SVD：本地有缓存直接读；没有则按型号找到 DFP，首次下载并缓存。
+ *
+ * 不维护芯片支持清单：DFP 包名与器件由型号和 Keil 发布的 PDSC 决定。
+ * 离线或下载失败时保留原始错误原因；芯片级读取不再回退旧版 F1 精简表。
+ */
+export async function prepareSvdForChip(chip: string, options: PrepareSvdOptions = {}): Promise<PreparedSvd> {
+  const baseEnv = options.env ?? process.env;
+  const env = options.root === undefined ? baseEnv : { ...baseEnv, DSH_STM32_DFP: options.root };
+  const before = loadSvdForChip(chip, env);
+  if (before.device !== null) {
+    return { ok: true, loaded: before, downloaded: false, message: "" };
+  }
+  const pack = dfpPackNameForPart(chip);
+  if (pack === null) {
+    return { ok: false, loaded: before, downloaded: false, message: "无法按型号 " + chip + " 识别对应的 DFP 包名" };
+  }
+  if ((env.DSH_STM32_OFFLINE ?? "").trim() === "1") {
+    return {
+      ok: false,
+      loaded: before,
+      downloaded: false,
+      message: "本机还没有 " + chip + " 的 DFP SVD 缓存，且 DSH_STM32_OFFLINE=1 禁止联网；联网后首次使用会自动下载 " + pack + " 并缓存",
+    };
+  }
+  try {
+    const root = dfpRootInfo(env).root;
+    const hadCache = findCachedDfp(root, pack) !== null;
+    const ensured = await ensureDfpForPart(chip, {
+      root,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    });
+    const after = loadSvdForChip(chip, env);
+    if (after.device !== null) {
+      return {
+        ok: true,
+        loaded: after,
+        downloaded: !hadCache,
+        message: (hadCache ? "已缓存 " : "已下载并缓存 ") + ensured.pack + "@" + ensured.version,
+      };
+    }
+    return {
+      ok: false,
+      loaded: after,
+      downloaded: !hadCache,
+      message: "已定位 " + ensured.pack + "@" + ensured.version + "，但没有读到 " + chip + " 可用的 SVD：" + (after.failure?.message ?? after.note),
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { ok: false, loaded: before, downloaded: false, message: "准备 " + chip + " 的 DFP SVD 需要下载 " + pack + "，但获取失败：" + reason };
+  }
 }

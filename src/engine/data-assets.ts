@@ -523,34 +523,28 @@ export async function ensureDataAsset(rel: string, request: DataAssetRequest = {
   return { ok: false, path: "", cacheHit: false, bytes: 0, url: "", error: "not-derived", attempts: [], message: "这个派生文件不再由外部资产目录提供：" + normalized };
 }
 
-/** 通用工具入口预取：只补设备事实；SVD 仅给真正会读它的工具。.ioc 族模板随插件仓库保存，不走网络。 */
-export async function prefetchDataAssetsForTool(toolName: string, args: unknown, request: DataAssetRequest = {}): Promise<DataAssetResult[]> {
+/**
+ * 通用工具入口预取：只补设备事实。SVD 由 `prepareSvdForChip` 按实际型号统一取 Keil DFP，
+ * 不在旧的 F1 精简表预取里处理；`.ioc` 族模板随插件仓库保存，不走网络。
+ */
+export async function prefetchDataAssetsForTool(_toolName: string, args: unknown, request: DataAssetRequest = {}): Promise<DataAssetResult[]> {
   const env = request.env ?? process.env;
   if (usesLegacyAssetOverride(env)) return [];
   const families = new Set(familiesInRequest(args));
-  const lines = new Set<string>();
-  const collectLine = (value: string): void => {
-    for (const match of value.matchAll(/STM32[A-Z](\d{3})/gu)) if (match[1] !== undefined) lines.add(match[1]);
-  };
   if (args !== null && typeof args === "object") {
     const record = args as Record<string, unknown>;
-    for (const value of Object.values(record)) if (typeof value === "string") collectLine(value);
     if (typeof record["projectDir"] === "string") {
       for (const ioc of iocFilesInProject(record["projectDir"])) {
         try {
           const cpn = cpnFromIoc(fs.readFileSync(ioc, "utf8"));
           const id = familyIdOfPart(cpn);
           if (id !== "") families.add(id);
-          collectLine(cpn);
         } catch { /* 具体权限/路径错误交给原工具报告 */ }
       }
     }
   }
   const results: DataAssetResult[] = [];
   for (const family of [...families].sort()) results.push(await ensureDeviceFactsFor(family, request));
-  if (toolName === "stm32_regs_read" || toolName === "stm32_ioc_plan") {
-    for (const line of [...lines].sort()) if (svdRelForLine(line) !== null) results.push(await ensureSvdForLine(line, request));
-  }
   return results;
 }
 

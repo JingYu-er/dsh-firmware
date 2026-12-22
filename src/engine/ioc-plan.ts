@@ -43,7 +43,7 @@ import {
   readMcuFacts,
   resolveDbPinName,
 } from "./cubemx-db.js";
-import { loadSvdForLine, svdLineForChip } from "../data/svd.js";
+import { loadSvdForChip } from "../data/svd.js";
 import type { CubemxDb, CubemxMcuFacts } from "./cubemx-db.js";
 import { resolveSearchConfig } from "../data/search-roots.js";
 import type { IocSummary } from "./ioc.js";
@@ -1493,19 +1493,19 @@ export function planIocChanges(request: IocPlanRequest): IocPlanReport {
   // 不静默当成 F1 放行，而是按"读不到族"处理——该告警的告警（见下面 peripherals 那段），键照写。
   const family = (after.get(renderIocKey("mcu.family")) ?? "").trim();
   const familyProfile = family === "" ? null : familyProfileOf(family);
-  const svdSupported = familyProfile === null || familyProfile.capabilities.svdValidation;
-  // SVD 的中断表先准备好：interrupts 参数需用该表校验中断名，R20 也需要该表（同一个 set 复用，只读一次盘）。
-  // .ioc 里只有 CPN（STM32F103C8T6），先换成 SVD 的 line（103）；没有内置资源时 device 为 null，校验跳过。
+  // SVD 的中断表先准备好：interrupts 参数需用该表校验中断名，R20 也需要该表（同一个 set 复用）。
+  // 所有 STM32 型号统一按 CPN 读已缓存的 Keil DFP SVD；没有缓存（或族本身不在规划范围）时跳过校验。
   let interrupts: ReadonlySet<string> | null = null;
   const cpn = (after.get(renderIocKey("mcu.cpn")) ?? "").trim();
   if (cpn !== "") {
-    if (svdSupported) {
-      const line = svdLineForChip(cpn);
-      const device = line === null ? null : loadSvdForLine(line);
-      if (device !== null && device.interruptNames.size > 0) interrupts = device.interruptNames;
+    const device = loadSvdForChip(cpn).device;
+    if (device !== null && device.interruptNames.size > 0) {
+      interrupts = device.interruptNames;
+    } else if (familyProfile !== null && !familyProfile.capabilities.svdValidation) {
+      // 历史族画像仍标注未做专门验证；DFP 可用时已尽量利用，不可用时不拿别的型号硬比。
+      notes.push("中断名/寄存器名校验跳过：" + capabilityGap(familyProfile, "svdValidation"));
     } else {
-      // 内置资源里只有 F1 的 SVD：别的族查不到中断名。跳过校验而不是拿 F1 的名字硬比（那样会把对的名字判成错）。
-      notes.push("中断名/寄存器名校验跳过：" + (familyProfile === null ? family : capabilityGap(familyProfile, "svdValidation")));
+      notes.push("中断名/寄存器名校验跳过：本机还没有 " + cpn + " 的 DFP SVD；首次打开外设树或重试时会按型号下载并缓存");
     }
   }
   // 引脚名解析器（本机 db）先建出来：Serial Wire 要按该芯片的脚名/信号名写，

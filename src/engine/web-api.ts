@@ -82,9 +82,8 @@ import { monitorService } from "./monitor/service.js";
 import { PROJECT_FLOW_VERSION, readProjectFlow, writeProjectFlow } from "./flow-store.js";
 import { PROJECT_DASHBOARD_VERSION, readProjectDashboard, writeProjectDashboard } from "./dashboard-store.js";
 import { monitorAccess } from "./monitor/access.js";
-import { readIocChip, readSvdTree } from "./svd-tree.js";
-import { lineFromChip } from "../data/svd.js";
-import { ensureDataAsset, ensureDeviceFactsFor, svdRelForLine, usesLegacyAssetOverride } from "./data-assets.js";
+import { prepareSvdForChip, readIocChip, readSvdTree } from "./svd-tree.js";
+import { ensureDeviceFactsFor } from "./data-assets.js";
 import { readClockTree } from "./clocks.js";
 import { readArtifacts } from "./artifacts.js";
 import { decodeFault, groupFaults } from "./fault-hints.js";
@@ -141,6 +140,8 @@ export interface WebApiDeps {
   chat?: ChatDeps;
   env?: Record<string, string | undefined>;
   signal?: AbortSignal;
+  /** 测试注入；生产走 fetchOne 的默认 fetch。 */
+  fetchImpl?: typeof fetch;
 }
 
 function envOf(deps: WebApiDeps): Record<string, string | undefined> {
@@ -1268,18 +1269,20 @@ export async function handleWebApi(input: {
       if (!espTree.ok) return fail(404, espTree.message);
       return ok({ svd: espTree });
     }
-    if (!usesLegacyAssetOverride(env)) {
-      const cpn = readIocChip(projectDir);
-      if (cpn !== "") {
-        await ensureDeviceFactsFor(cpn, { env, ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }) });
-        const line = lineFromChip(cpn);
-        if (svdRelForLine(line) !== null) {
-          await ensureDataAsset("device/f1/svd/" + line + ".json", { env, ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }) });
-        }
-      }
+    let svdSetupError = "";
+    const cpn = readIocChip(projectDir);
+    if (cpn !== "") {
+      const request = {
+        env,
+        ...(input.deps.signal === undefined ? {} : { signal: input.deps.signal }),
+        ...(input.deps.fetchImpl === undefined ? {} : { fetchImpl: input.deps.fetchImpl }),
+      };
+      await ensureDeviceFactsFor(cpn, request);
+      const prepared = await prepareSvdForChip(cpn, request);
+      if (!prepared.ok) svdSetupError = prepared.message;
     }
     const tree = readSvdTree(projectDir, { env, ...(peripheral === "" ? {} : { peripheral }), ...(register === "" ? {} : { register }) });
-    if (!tree.ok) return fail(404, tree.message);
+    if (!tree.ok) return fail(404, svdSetupError !== "" ? svdSetupError : tree.message);
     return ok({ svd: tree });
   }
     if (path === WEB_API_PREFIX + "/debug/backends") {

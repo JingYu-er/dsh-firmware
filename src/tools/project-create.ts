@@ -19,6 +19,7 @@ import { ensureAssets } from "../engine/assets.js";
 import { ensureDataAsset, familiesInRequest, usesLegacyAssetOverride } from "../engine/data-assets.js";
 import { createProjectScaffold, preflightTarget } from "../engine/scaffold.js";
 import { createRegisterProject } from "../engine/register-template.js";
+import { prepareSvdForChip } from "../engine/svd-tree.js";
 import { ensureToolchain, gateReportNotes } from "../engine/toolchain-gate.js";
 import type { GateResult } from "../engine/toolchain-gate.js";
 import { resolveSearchConfig } from "../data/search-roots.js";
@@ -63,6 +64,8 @@ export interface ProjectReport {
   /** 寄存器路线 */
   cacheDir?: string;
   cacheHit?: boolean;
+  /** 建工程时按型号预取的 DFP SVD：已缓存/已下载；预取失败时为「未就绪」。 */
+  dfp?: string;
 }
 
 const reportSchema: JsonSchema = {
@@ -93,6 +96,7 @@ const reportSchema: JsonSchema = {
     clockSummary: { type: "string" },
     cacheDir: { type: "string" },
     cacheHit: { type: "boolean" },
+    dfp: { type: "string" },
   },
   required: ["ok", "route", "targetDir", "projectName", "message", "templateFiles", "driverFiles", "durationMs", "warnings"],
 };
@@ -150,6 +154,7 @@ export function formatProjectReport(report: ProjectReport): string[] {
       lines.push("芯片：" + (report.mcu ?? "") + "（" + (report.family ?? "") + "），启动文件 " + (report.startup ?? "") + "，设备宏 " + (report.deviceDefine ?? ""));
       lines.push("模板：" + (report.cacheHit === true ? "复用缓存" : "本次下载") + (report.cacheDir === undefined ? "" : "（" + report.cacheDir + "）"));
     }
+    if (report.dfp !== undefined) lines.push("DFP：" + report.dfp);
   }
   for (const warning of report.warnings) lines.push("· " + warning);
   return lines;
@@ -196,6 +201,36 @@ function recordProjectConf(report: ProjectReport): void {
   // 工作区根取工程目录的上一级：用户建工程时给的就是工作区里的一个子目录。
   const parent = dirname(resolve(dir));
   if (parent !== resolve(dir)) registerWorkspaceProject(parent, dir);
+}
+
+/**
+ * 工程建好后按最终 mcu 预取对应的 Keil DFP/SVD（创建工程时就做好外设树数据准备）。
+ * 只是可选数据预取：失败不回滚已建好的工程，只记警告，首次打开外设树/读寄存器时还会再尝试。
+ */
+export async function prefetchProjectDfp(
+  report: ProjectReport,
+  options: { signal?: AbortSignal; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+): Promise<void> {
+  if (!report.ok) return;
+  const chip = (report.mcu ?? "").trim();
+  if (chip === "") return;
+  try {
+    const prepared = await prepareSvdForChip(chip, {
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    });
+    if (prepared.ok) {
+      report.dfp = (prepared.downloaded ? "已下载并缓存 " : "已缓存 ") + prepared.loaded.pack + "@" + prepared.loaded.version;
+    } else {
+      report.dfp = "未就绪";
+      report.warnings.push("DFP/SVD 预取未完成（工程已创建，首次使用外设树或寄存器符号时会再尝试）：" + prepared.message);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    report.dfp = "未就绪";
+    report.warnings.push("DFP/SVD 预取出错（工程已创建，首次使用外设树或寄存器符号时会再尝试）：" + message);
+  }
 }
 
 export function registerProjectCreate(ctx: DshContext): void {
@@ -416,6 +451,7 @@ export function registerProjectCreate(ctx: DshContext): void {
           await ensureFacts(normalized.mcu, process.env, { timeoutMs: 180_000, signal: exec.signal });
           for (const n of generationRiskNotes(normalized.mcu)) normalized.warnings.push(n);
         }
+        await prefetchProjectDfp(normalized, { signal: exec.signal });
         recordProjectConf(normalized);
         return { message: normalized.message, report: normalized };
       }
@@ -458,6 +494,7 @@ export function registerProjectCreate(ctx: DshContext): void {
           for (const n of generationRiskNotes(halMcu)) halReport.warnings.push(n);
         }
       }
+      await prefetchProjectDfp(halReport, { signal: exec.signal });
       recordProjectConf(halReport);
       return { message: halReport.message, report: halReport };
     },

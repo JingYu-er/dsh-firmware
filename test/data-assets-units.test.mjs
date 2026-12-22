@@ -216,7 +216,7 @@ test("F1 SVD：从上游 ST 原始 SVD 现场转换并由运行时严格解析�
   } finally { rmSync(cache, { recursive: true, force: true }); }
 });
 
-test("通用预取只补事实；只有 regs_read/ioc_plan 才补 SVD；不再远程取 ioc", async () => {
+test("通用预取只补事实；SVD 统一由按型号 DFP 准备，不再隐式取 F1 精简表或 ioc", async () => {
   const cache = tmp("prefetch");
   const env = envFor(cache);
   try {
@@ -229,9 +229,10 @@ test("通用预取只补事实；只有 regs_read/ioc_plan 才补 SVD；不再�
     assert.equal(familiesInRequest({ mcu: "STM32F499C8T6" }).includes("STM32F4"), true);
     const callsB = [];
     const r = await prefetchDataAssetsForTool("stm32_regs_read", { mcu: "STM32F103C8T6" }, { env, fetchImpl: mockUpstream(callsB, { f1: true }) });
-    assert.equal(r.length, 2);
+    assert.equal(r.length, 1, "只预取设备事实，SVD 不再走旧 F1 上游预取");
     assert.ok(r.every((item) => item.ok));
-    assert.equal(loadSvd("103", env).device.peripherals[0].name, "GPIOC");
+    assert.ok(!callsB.some((url) => url.includes("STM32F103xx.svd")));
+    assert.equal(loadSvd("103", env).device, null);
   } finally { rmSync(cache, { recursive: true, force: true }); }
 });
 

@@ -1,5 +1,11 @@
 # 更新日志
 
+## 未发布
+
+### 修复
+
+- **创建 STM32 工程时预取 DFP；外设树与寄存器符号统一改用按型号 DFP SVD**：不再依赖 F1 六条线白名单，也不维护新型号支持表。工程创建成功后（`route=hal` 与 `route=register` 都覆盖）立即按最终 mcu 调用 `prepareSvdForChip`：已有缓存直接命中（报告的 `dfp` 字段与 `formatProjectReport` 显示「已缓存 pack@version」）；缺缓存时按型号推导包名，从 `https://www.keil.com/pack/` 下载 `.pdsc` / `.pack` 并缓存到 `%LOCALAPPDATA%\dsh-stm32\dfp`；预取失败只追加警告并把 `dfp` 标为「未就绪」，不回滚已创建工程。之后打开外设树或使用寄存器符号先查缓存，仅在缺失时二次下载。新实现会合并 PDSC 的 family → subFamily → device 继承（`<debug svd>`、`<processor Dclock>`、`<compile define>`、`<book>` 写在 subFamily 也能继承），支持 `Dname` 的小写 `x` 通配（`STM32C031F6P6` 选中 `STM32C031F6Px`），并按真实 `name` 属性记录 memory。移除了 `selected.svd` 为空时回退到 `manifest.svds[0]` 的错误逻辑，避免 F407 被读成 F401 或 C0 被读成 C011。所有 STM32（含 F1）的 `loadSvdForChip` 只读缓存的 Keil DFP SVD，运行期不再回退旧 F1 精简 JSON；`/svd/tree`、`stm32_regs_read` 共用 `prepareSvdForChip`，`stm32_ioc_plan` 也用缓存 DFP 的中断表（不再限定 F1 能力画像）；旧的 F1 精简表解析器仅保留为历史测试接口，工具预取不再拉取它。DFP 下载失败或离线时保留错因，不借用别的型号 SVD。真实验收：空临时缓存自动下载 `Keil.STM32C0xx_DFP@2.4.0` 后读到 `STM32C031` 27 个外设，缓存命中不再联网；当前 C0 工程经 CubeMX DB 裁剪后外设树 18 项（隐藏 9 项）；F4 缓存读到正确 `STM32F407` 76 个外设，F1 DFP 读到 `STM32F103xx` 53 个外设。新增/迁移离线回归覆盖继承、通配、首次下载/二次缓存、离线、禁止错表、`/svd/tree`，以及建工程两种路线预取、缓存命中、离线警告和失败不预取；`npm test` **131 套件 / 1721 项通过 / 0 失败**，`npm run build` / `npm run typecheck`、`test:size` **2728.1 KB / 10181.7 KB / 394 个文件**、`test:pack` 通过。
+
 ## 0.2.4 — 2026-12-22
 
 本版是基于 0.2.3 的维护版：补齐浅色主题下的调试台与设置页显示，修复侧栏、通道图与设置节仍沿用暗色的问题；不改变后台数据、工具或协议，无破坏性变更。

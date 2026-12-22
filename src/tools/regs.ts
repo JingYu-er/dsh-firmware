@@ -20,7 +20,7 @@ import { ensureToolchain, gateReportNotes } from "../engine/toolchain-gate.js";
 import { readIocCpn } from "../engine/breakpoints.js";
 import type { RegsReport, RegsSample } from "../engine/regs.js";
 import {
-  SVD_FULL_PROFILE_HINT,
+  SVD_DFP_HINT,
   SvdError,
   decodeRegisterValue,
   describeAddress,
@@ -33,10 +33,10 @@ import {
   svdLineForChip,
 } from "../data/svd.js";
 import type { SvdDevice, SvdFailure, SvdField, SvdPeripheral } from "../data/svd.js";
-import { readIocMcuName } from "../engine/svd-tree.js";
+import { prepareSvdForChip, readIocMcuName } from "../engine/svd-tree.js";
 import type { DshContext, JsonSchema, SubprocessService, ToolExec } from "../types.js";
 import { resolveFirmwareDir, validateToolArgs } from "./project-dir.js";
-import { ensureDataAsset, ensureDeviceFactsFor, svdRelForLine, usesLegacyAssetOverride } from "../engine/data-assets.js";
+import { ensureDeviceFactsFor } from "../engine/data-assets.js";
 
 export const REGS_TOOL = "stm32_regs_read";
 
@@ -189,8 +189,7 @@ interface ToolValue {
 /* ------------------------------ SVD → line ------------------------------ */
 
 function svdFailureText(failure: SvdFailure): string {
-  const suffix = failure.message.includes(SVD_FULL_PROFILE_HINT) ? "" : "；" + SVD_FULL_PROFILE_HINT;
-  return failure.message + suffix;
+  return failure.message.includes(SVD_DFP_HINT) ? failure.message : failure.message + "；" + SVD_DFP_HINT;
 }
 
 /**
@@ -212,8 +211,7 @@ export function resolveProjectSvd(projectDir: string, env: NodeJS.ProcessEnv = p
   const line = loaded.line;
   if (line === "") {
     return degraded(
-      "型号 " + cpn + " 没能对上 SVD line（device facts 中没有该型号，或内置资源未安装）：这次只按物理地址读，符号名与位域解释不可用；" +
-        SVD_FULL_PROFILE_HINT + "。",
+      "型号 " + cpn + " 没有可用的 DFP SVD：这次只按物理地址读，符号名与位域解释不可用；" + SVD_DFP_HINT + "。",
     );
   }
 
@@ -228,7 +226,7 @@ export function resolveProjectSvd(projectDir: string, env: NodeJS.ProcessEnv = p
       failure,
       source,
       note:
-        "line=" + line + " 的 SVD 读不到（" + (failure === null ? loaded.note : svdFailureText(failure)) +
+        "line=" + line + " 的 DFP SVD 读不到（" + (failure === null ? loaded.note : svdFailureText(failure)) +
         "）：这次只按物理地址读，符号名与位域解释都用不了。",
     };
   }
@@ -393,7 +391,7 @@ export function planRegReads(
       const description = device === null ? null : describeAddressSafe(device, numeric, env);
       if (device === null && !noSvdNoted) {
         noSvdNoted = true;
-        notes.push("没有可用的 SVD：这次只给值，没有名字与位域解释（" + SVD_FULL_PROFILE_HINT + "）");
+        notes.push("没有可用的 DFP SVD：这次只给值，没有名字与位域解释（" + SVD_DFP_HINT + "）");
       }
       pushTarget({
         ref: text,
@@ -417,7 +415,7 @@ export function planRegReads(
 
     if (device === null) {
       errors.push(
-        "「" + text + "」不是物理地址；符号名/外设名要靠 SVD 才能解析：" + SVD_FULL_PROFILE_HINT +
+        "「" + text + "」不是物理地址；符号名/外设名要靠 DFP SVD 才能解析：" + SVD_DFP_HINT +
           "（或者直接写 0x 开头的地址）。",
       );
       continue;
@@ -597,20 +595,19 @@ export function registerRegsRead(ctx: DshContext): void {
       }
 
       const resolution = await resolveFirmwareDir(ctx, args.projectDir, exec);
-      if (!usesLegacyAssetOverride(process.env)) {
-        const cpn = readIocCpn(resolution.projectDir);
-        if (cpn !== "") {
-          await ensureDeviceFactsFor(cpn, { signal: exec.signal });
-          const line = lineFromChip(cpn);
-          if (svdRelForLine(line) !== null) await ensureDataAsset("device/f1/svd/" + line + ".json", { signal: exec.signal });
-        }
+      let svdPrepareNote = "";
+      const cpn = readIocCpn(resolution.projectDir);
+      if (cpn !== "") {
+        await ensureDeviceFactsFor(cpn, { signal: exec.signal });
+        const prepared = await prepareSvdForChip(cpn, { signal: exec.signal });
+        if (!prepared.ok) svdPrepareNote = prepared.message;
       }
 
       // D2：先把符号名/外设名解析成地址（零成本、不占探针）。解析不了就直接失败——
       // 没解析清楚就去借探针，等于白占一次硬件。
       const svd = resolveProjectSvd(resolution.projectDir);
       const plan = planRegReads(args.addresses, svd.device);
-      const planNotes: string[] = [svd.note, ...plan.notes];
+      const planNotes: string[] = [svdPrepareNote !== "" && svd.device === null ? svdPrepareNote + "；" + svd.note : svd.note, ...plan.notes];
       const planErrors = plan.errors.length > 0
         ? [...plan.errors]
         : (plan.addresses.length === 0 ? ["addresses 中没有可读项（均为空串或重复项）"] : []);

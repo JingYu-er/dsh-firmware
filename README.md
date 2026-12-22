@@ -21,7 +21,7 @@ ESP32 provider 是**实验性支持**：0.2.4 随包提供 21 项原生工具和
 | `.ioc` 外设预设 | 按 CubeMX 官方数据派生：串口 / SPI（全双工、只发、只收）/ I2C / TIM PWM / ADC |
 | 寄存器名与位域 | F1 |
 | 烧录后端 | probe-rs（CMSIS-DAP / DAPLink 优先）与 OpenOCD / STM32CubeProgrammer 回退 |
-| 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法） |
+| 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法）；创建 STM32 工程时预取该型号的 DFP，外设树与寄存器符号首次缺缓存时也会按型号自动下载，之后复用 |
 | ESP32（实验性） | 0.2.4：21 项原生工具、10 个正式 + 2 个预览 target 的官方事实与编译、配置/分区/OTA、OpenOCD/GDB 与观测、调试台（外设树/断点/值监视）、画布变量 Monitor（GDB 快照采样，写后读回；RTT 不支持）；实机仅经典 ESP32，已补测板载 BLE 通知与 Wi-Fi TCP（Wi-Fi UDP / 蓝牙 SPP 未单独验收） |
 
 **English:** [README_EN.md](./README_EN.md) · **更新日志：** [CHANGELOG.md](./CHANGELOG.md)
@@ -116,7 +116,7 @@ ESP32 使用独立工具链，不经过上述 STM32 安装器：
 
 ### 运行期从官方上游派生的数据资产
 
-npm 包不发布芯片事实或 SVD 精简表快照，也不依赖任何自建资产仓。首次真正用到某族时现场生成并缓存：芯片事实取自 ST 官方开放引脚数据 `STMicroelectronics/STM32_open_pin_data` 与官方 CMSIS 设备仓，启动文件/设备头/RAM 以官方清单、XML 与链接脚本为准；F1 SVD 从 CMSIS-SVD 上游的 ST 原始 SVD 现场转换。**非 F1 HAL 的 `.ioc` 族模板仍保存在仓库 `assets/ioc/family` 并随 npm 包发布**，创建工程时直接复用，不再调用本机 CubeMX 现场生成模板；`assets/ioc/minimal` 作为参考模板、`assets/templates/family` 作为原始模板输入也只保存在仓库。运行期派生缓存默认位于 `%LOCALAPPDATA%\dsh-stm32\cache\upstream`，24 小时内复用、损坏自动重建；`stm32_assets list/verify` 查看与校验，`stm32_cache purge` 清理。`DSH_STM32_OFFLINE=1` 时不访问网络，只读已缓存的数据，仓库内 `.ioc` 模板照常可用。**CMSIS 设备头、启动文件、内核头和原始链接脚本同样不发布在包内**：寄存器路线按型号从官方上游获取，HAL 路线从本机 CubeMX 固件包取工程文件。细节见[数据资产说明](docs/data-assets.md)。
+npm 包不发布芯片事实或 SVD 精简表快照，也不依赖任何自建资产仓。首次真正用到某族时现场生成并缓存：芯片事实取自 ST 官方开放引脚数据 `STMicroelectronics/STM32_open_pin_data` 与官方 CMSIS 设备仓，启动文件/设备头/RAM 以官方清单、XML 与链接脚本为准；所有 STM32 型号的外设树与寄存器符号统一读取按型号缓存的 Keil DFP SVD：创建 STM32 工程时预取，外设树/寄存器符号首次缺缓存时再按型号自动下载并缓存；不回退 F1 精简表。**非 F1 HAL 的 `.ioc` 族模板仍保存在仓库 `assets/ioc/family` 并随 npm 包发布**，创建工程时直接复用，不再调用本机 CubeMX 现场生成模板；`assets/ioc/minimal` 作为参考模板、`assets/templates/family` 作为原始模板输入也只保存在仓库。运行期派生缓存默认位于 `%LOCALAPPDATA%\dsh-stm32\cache\upstream`，24 小时内复用、损坏自动重建；`stm32_assets list/verify` 查看与校验，`stm32_cache purge` 清理。`DSH_STM32_OFFLINE=1` 时不访问网络，只读已缓存的数据，仓库内 `.ioc` 模板照常可用。**CMSIS 设备头、启动文件、内核头和原始链接脚本同样不发布在包内**：寄存器路线按型号从官方上游获取，HAL 路线从本机 CubeMX 固件包取工程文件。细节见[数据资产说明](docs/data-assets.md)。
 
 ### 从源码安装
 
@@ -154,7 +154,7 @@ pnpm add "link:D:\path\to\dsh-firmware"
 | 5 | 只烧录：program + verify + reset | `firmware_flash` | 2.1–2.6 秒 |
 | 6 | 回读 `GPIOC.ODR`（或地址 `0x4001100C`），确认状态翻转 | `stm32_regs_read` | 0.4–1.3 秒 |
 
-第 6 步的符号写法使用首次调用时从上游 ST 原始 SVD 生成的 F1 精简表（缓存复用）。没网或未缓存时可改用地址 `0x4001100C`，报告中不会有寄存器名与位域解释；联网后重试即可恢复符号解释。
+第 6 步的符号写法读取本机按型号缓存的 Keil DFP SVD（创建工程时已经预取该型号的 DFP；首次缺缓存也会自动下载）。没网或未缓存时可改用地址 `0x4001100C`，报告中不会有寄存器名与位域解释；联网后重试或 `stm32_dfp fetch` 即可恢复符号解释。
 
 模型侧只需一句：「在 `D:\work\blink` 建一个 STM32F103C8T6 的闪灯工程，编译并烧录」。
 
@@ -187,7 +187,7 @@ STM32 引擎由内置 `stm32` provider 提供。通用工作流现有 16 个 `fi
 | `stm32_env_install` | 安装 MSYS2 与工具链组件（gcc / gdb / openocd / cmake / ninja），默认只出计划，`dryRun:false` + `confirm:true` 才执行；只写用户级 PATH，不请求管理员权限 |
 | `stm32_download` | 只下载不安装：J-Link 官方直链 + 校验和；CubeMX / CubeProgrammer 打开官方页或校验本地文件 |
 | `stm32_firmware_install` | 下载并组装 STM32Cube 固件包，优先官方压缩包，失败回退 GitHub 拼包；默认只出计划 |
-| `stm32_assets` | 查看、校验运行期从官方上游派生的缓存（已生成的族事实、F1 SVD）；清理派生缓存；仓库内 `.ioc` 模板随包保存、不计入派生缓存 |
+| `stm32_assets` | 查看、校验运行期从官方上游派生的缓存（已生成的族事实，以及历史上显式生成的 F1 兼容表；运行期 SVD 统一用 DFP 缓存）；清理派生缓存；仓库内 `.ioc` 模板随包保存、不计入派生缓存 |
 | `stm32_cache` | 查看、校验、拉取、清理下载缓存（寄存器版 CMSIS 模板，以及 `upstream:*` 运行期派生条目） |
 | `stm32_project_create` | 建工程：`route:"hal"` 用模板 + 固件包，`route:"register"` 建不依赖 CubeMX 的寄存器工程；两条路线均生成 `openocd.cfg` |
 | `firmware_project_export` | 工程打包为 zip，默认排除 `build/`、`.dsh-firmware/`、`node_modules/`、`.git/`，可附编译产物 |
@@ -407,7 +407,7 @@ DSH 设置内的「STM32 工具链」页提供三张卡片：
 
 ### 下载缓存与固件包
 
-- **运行期派生数据**：芯片事实按族由 ST 官方开放引脚数据与官方 CMSIS 仓现场派生；F1 SVD 从上游原始 SVD 现场转换。结果写入 `cache/upstream` 并记录 sha256/来源，24 小时内复用、坏缓存自动重建。非 F1 HAL `.ioc` 族模板保存在仓库 `assets/ioc/family` 并随包发布，不进入派生缓存。`stm32_assets list/verify` 查看，`stm32_cache purge` 清理。完整口径见[数据资产说明](docs/data-assets.md)。
+- **运行期派生数据**：芯片事实按族由 ST 官方开放引脚数据与官方 CMSIS 仓现场派生；所有 STM32 型号的外设树、寄存器符号与中断名校验统一读取按型号缓存的 Keil DFP SVD：创建工程时预取对应 DFP，首次缺缓存时自动下载并缓存，运行期不再回退 F1 精简表。设备事实写入 `cache/upstream` 并记录 sha256/来源，24 小时内复用、坏缓存自动重建。非 F1 HAL `.ioc` 族模板保存在仓库 `assets/ioc/family` 并随包发布，不进入派生缓存。`stm32_assets list/verify` 查看，`stm32_cache purge` 清理。完整口径见[数据资产说明](docs/data-assets.md)。
 - 寄存器版 CMSIS 模板首次使用时下载到缓存（默认 `%LOCALAPPDATA%\dsh-stm32\cache`），之后复用；逐文件校验，变更即拒收。`stm32_cache` 可查看、校验、拉取与清理。
 - HAL 路线使用本机 CubeMX 固件包：F1 默认 `STM32Cube_FW_F1_V1.8.7`，其他族取已安装的最高版本；可用 `firmwarePackage` 指定。缺失时先在 CubeMX 包管理器中安装，或用 `stm32_firmware_install` 下载组装。
 - 可自动组装的族：F1 / F2 / F3 / F4 / F7 / G0 / L1 / L4 / L5 / H5 / H7 / U0 / U3 / U5 / WB / WL / WBA / C0。F4 默认 `STM32Cube_FW_F4_V1.28.0`；不在清单里的族只给手动安装步骤。
@@ -471,13 +471,13 @@ source [find target/stm32f1x.cfg]
 | 仅在 Windows 验证 | 生成代码依赖 CubeMX 的 Windows 安装形态 | 暂无可替代方案；烧录、调试、读寄存器在其他平台理论可用，未验证 |
 | 部分芯片暂无官方调试脚本 | C0 / U0 用插件自带的适配脚本（未上板验证）；H5 / N6 / U3 / WBA / WB0 / WL3 / MP2 暂无脚本 | 烧录前会明确说明，不会静默失败 |
 | HAL 建工程不覆盖双核与 MPU 系列 | 双核 WB、MP1 / MP2 / N6、WB0 / WL3 不在范围内 | 建工程时直接说明不支持 |
-| 深层能力按族分级 | HAL 21 族、寄存器 21 族、时钟 18 族；寄存器名与位域目前只有 F1 | 缺哪项就在调用时说明哪项 |
+| 深层能力按族分级 | HAL 21 族、寄存器建工程 21 族、时钟 18 族；外设树与寄存器符号的 SVD 覆盖取决于对应芯片的 Keil DFP 是否提供 SVD | 缺哪项就在调用时说明哪项；DFP 首次按型号下载，之后读缓存 |
 | 探针按 USB 实见选择 | ST-Link、DAPLink / CMSIS-DAP、J-Link 自动区分；工程内 `openocd.cfg` 优先 | 需要固定选择时手写 `openocd.cfg` |
 | 新增外设需手工补 HAL 源 | 插件只放置 `Src/` 与 `Inc/`，CubeMX 生成的 `cmake/**` 不搬运 | 修改 `STM32_Drivers_Src` 或写入 `cmake/user/CMakeLists.txt` |
 | 生成与建工程需要 CubeMX 与对应固件包 | F1 默认 `STM32Cube_FW_F1_V1.8.7` | 传 `firmwarePackage`，或先在 CubeMX 内安装固件包 |
 | RTT 仅通道 0，帧头为自定义格式 | 13 字节头（长度 + 级别 + 时间戳 + UTF-8 正文） | 用级别过滤；结构化内容写入正文；通道与环大小见 `rtt.h` |
 | 串口仅 Windows | 不含推流、自动重连，一次一个端口 | 使用系统串口工具，或等待后续版本 |
-| 寄存器名与位域依赖按需缓存的 SVD 精简表 | 目前覆盖 F1 的 100 / 101 / 102 / 103 / 105 / 107 | 使用 `0x` 开头的地址；联网后重试，或 `stm32_assets verify` 查看缓存是否损坏 |
+| 外设树、寄存器名与位域统一使用按型号缓存的 DFP SVD | 创建 STM32 工程时按型号从 Keil 下载并缓存到 `%LOCALAPPDATA%\dsh-stm32\dfp`；首次使用缺缓存也会自动下载，之后离线复用；所有 STM32 系列（含 F1）都不回退旧精简表；某个 DFP 本身没给某型号 SVD 时不会借用别的型号的表 | 保持联网后重试；`stm32_dfp list` 查看缓存、`stm32_dfp remove` 清理；也可用 `0x` 开头的地址兜底 |
 
 ## 排错
 
@@ -497,7 +497,7 @@ source [find target/stm32f1x.cfg]
 | 命令 | 作用 |
 | --- | --- |
 | `npm run build` | `tsc` 编译到 `lib/`，并复制客户端与数据资源 |
-| `node test/run-units.mjs` | 离线单测：130 套件、1709 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
+| `node test/run-units.mjs` | 离线单测：131 套件、1721 项通过，不需要板子（上游派生用假 fetch，不联网；只有隔离的派生测试读取显式历史夹具） |
 | `node .dsh-firmware/acceptance.mjs` | 本机验收脚本：面板 API、事件流、证据、产物、故障、中断、串口与探针 |
 | `npm run test:pack` | 打包 tarball、解包、用解包产物实际建一次寄存器工程 |
 | `npm run test:size` | 包体与资产护栏 |
@@ -555,6 +555,6 @@ docs/               开发笔记、精读指南、规格书、图表
 
 [Apache License 2.0](LICENSE)。
 
-随包不发布设备事实或 SVD 快照：它们由运行时从 ST 官方开放引脚数据、官方 CMSIS 仓及上游原始 SVD 派生并缓存在用户本机。非 F1 HAL `.ioc` 族模板保存在仓库 `assets/ioc` 并随包分发。来源与第三方归属见 `NOTICE` 和[数据资产说明](docs/data-assets.md)。包内不含厂商 CMSIS 源文件；寄存器路线按型号从上游取到的设备头、启动文件放在用户缓存并保留上游许可声明，链接脚本由随插件的通用模板按型号渲染到工程。`templates/scaffold/Core/Src/syscalls.c` 与 `sysmem.c`
+随包不发布设备事实或 SVD 快照：设备事实由运行时从 ST 官方开放引脚数据与官方 CMSIS 仓派生并缓存在用户本机；STM32 SVD 统一从按型号下载并缓存的 Keil DFP 读取（含 F1）；创建工程时预取，首次缺缓存时自动补下载。非 F1 HAL `.ioc` 族模板保存在仓库 `assets/ioc` 并随包分发。来源与第三方归属见 `NOTICE` 和[数据资产说明](docs/data-assets.md)。包内不含厂商 CMSIS 源文件；寄存器路线按型号从上游取到的设备头、启动文件放在用户缓存并保留上游许可声明，链接脚本由随插件的通用模板按型号渲染到工程。`templates/scaffold/Core/Src/syscalls.c` 与 `sysmem.c`
 是保留原文件头许可声明的 STM32CubeMX 生成模板。`templates/openocd/stm32c0x.cfg` 与 `stm32u0x.cfg` 是 OpenOCD 上游
 GPL-2.0-or-later 的修改副本，随插件作为配置数据分发、由用户自己的 OpenOCD 进程加载。完整归属见 [NOTICE](NOTICE)。

@@ -1,15 +1,13 @@
 /**
- * L1：SVD 寄存器表（device/f1/svd/<line>.json）——按名字找寄存器、按值解释位域。
+ * L1：SVD 寄存器表——按名字找寄存器、按值解释位域。
  *
  * 为什么要这一层：regs_read 以前只认裸地址（0x4001100C），用户手里拿的是手册里的
  * "GPIOC_ODR" / "GPIOC.ODR"，读回的 0x00000004 无法指示其为 ODR2（PC2 输出高）。
  * SVD 里这些都有：外设 baseAddress + 寄存器 addressOffset + 字段 bitOffset/bitWidth。
  *
- * 数据来源只有一个：内置资源 插件内置 assets/ 的 device/f1/svd/<line>.json，装到
- * <DSH_STM32_ASSETS 根或 ~/.dsh-stm32/assets>/<version>/device/f1/svd/ 之后复用。
- * 兼容两种布局：
- *   · 装好的缓存：<root>/<version>/device/f1/svd/103.json（install.json 里有 version）；
- *   · 直接检出/自定义布局：<root>/device/f1/svd/103.json（开发时把 DSH_STM32_ASSETS 指到资源脚本 scripts/assets/）。
+ * 数据来源按优先级：
+ *   · 按型号缓存的 Keil CMSIS DFP 里的原始 SVD（所有族统一入口，首次由 prepareSvdForChip 获取）；
+ *   · 旧 F1 JSON / cmsis-svd-data / DSH_STM32_ASSETS 只保留为历史解析测试接口，运行时不再回退。
  *
  * 关键约定：
  *   · SVD 只在 profile=full 里。缺了不是"静默降级"，而是结构化失败 + 可直接照做的提示
@@ -22,7 +20,7 @@
  *   · 严格解析：外设/寄存器/字段有任何一条不合法就整份拒绝（装错文件比没装更危险，
  *     半个位域表会解释出错误的位）。资源脚本（scripts/assets/）的产物是脚本生成的，这份严格性目前一次都没误伤。
  *
- * 只读：本文件不写盘、不联网、不起进程，只读 fs + 内存缓存。
+ * 本文件只读 fs + 内存缓存，不联网；按需下载 DFP 由 src/engine/svd-tree.ts 的 prepareSvdForChip 统一编排。
  */
 
 import fs from "node:fs";
@@ -45,6 +43,8 @@ export const SVD_REL_DIR = "device/f1/svd";
  * "随插件内置（profile=full 也随包安装）"——用户照着敲就能补齐，不用翻文档。
  */
 export const SVD_FULL_PROFILE_HINT = "SVD 只在 profile=full 里：重装插件（或确认安装完整）";
+/** 运行期外设树/寄存器符号缺 DFP 时的统一提示。 */
+export const SVD_DFP_HINT = "请保持联网后重试：首次用到该 STM32 型号会自动从 Keil 下载对应 DFP 并缓存；也可先运行 stm32_dfp fetch 指定 mcu 手动获取";
 
 /** 资源脚本 scripts/assets/当前发布的 F1 SVD（只用于报错文案，不做硬校验：上游加 line 不用改这里）。 */
 export const SVD_KNOWN_LINES: readonly string[] = ["100", "101", "102", "103", "105", "107"];
@@ -614,7 +614,7 @@ export function loadSvd(line: string, env: NodeJS.ProcessEnv = process.env): Svd
         tried[0] ?? "",
         available
           ? "SVD 精简表 " + rel + " 尚未现场生成到缓存；首次在寄存器视图、寄存器读取或规划里用到这条 F1 产品线时会从上游 ST 原始 SVD 自动解析。" + SVD_FULL_PROFILE_HINT + "。"
-          : "上游没有这条 F1 产品线的 SVD（目前支持 " + SVD_KNOWN_LINES.join(" / ") + "）；不会拿别的产品线数据顶替。" + SVD_FULL_PROFILE_HINT + "。",
+          : "本地 F1 精简表没有 line=" + wanted + "（F1 支持 " + SVD_KNOWN_LINES.join(" / ") + "）；非 F1 型号使用按型号缓存的 Keil DFP SVD，不会拿别的产品线数据顶替。",
       ),
     };
   }
@@ -649,14 +649,15 @@ export function familyFromChip(chip: string): string {
 
 export interface DfpSvdLoad {
   readonly device: SvdDevice;
+  readonly line: string;
   readonly pack: string;
   readonly version: string;
   readonly path: string;
 }
 
 export interface ChipSvdLoad extends SvdLoad {
-  /** dfp=缓存里的 DFP；assets=内置 JSON；none=两边都没有。 */
-  readonly source: "dfp" | "assets" | "none";
+  /** dfp=缓存里的 DFP；none=本机没有可用的 DFP SVD。 */
+  readonly source: "dfp" | "none";
   readonly line: string;
   readonly pack: string;
   readonly version: string;
@@ -674,15 +675,20 @@ function normalizeSvdRelative(raw: string): string {
   return raw.replace(/\\/gu, "/").replace(/^\/+/, "");
 }
 
+function dfpLineFromPack(pack: string): string {
+  return pack.replace(/^Keil\.STM32/u, "").replace(/xx_DFP$/u, "");
+}
+
 /**
  * 读已缓存的 DFP SVD（绝不联网）。
- * 找不到缓存、pdsc 里没有匹配器件、SVD 不存在或解析失败都返回 null，由调用方回退内置 JSON。
+ * 找不到缓存、pdsc 里没有匹配器件、SVD 不存在或解析失败都返回 null；芯片级读取不会回退旧 JSON。
  */
 export function loadCachedDfpSvd(chip: string, env: NodeJS.ProcessEnv = process.env): DfpSvdLoad | null {
-  const line = lineFromChip(chip);
-  if (line === "") return null;
   const pack = dfpPackNameForPart(chip);
   if (pack === null) return null;
+  // F1 旧数据源按三位器件行号索引；其它族可带字母（L4+、WBA 等），用 DFP 族段作稳定标识。
+  const line = lineFromChip(chip) || dfpLineFromPack(pack);
+  if (line === "") return null;
   let cached = null;
   try {
     cached = findCachedDfp(dfpRootInfo(env).root, pack);
@@ -698,7 +704,8 @@ export function loadCachedDfpSvd(chip: string, env: NodeJS.ProcessEnv = process.
   }
   const selected = selectDfpDevice(pdscText, chip);
   if (selected === null) return null;
-  const relative = normalizeSvdRelative(selected.svd !== "" ? selected.svd : (cached.manifest.svds[0] ?? ""));
+  // 只使用该器件继承到的 SVD。manifest.svds 属于整个 DFP，取第一项会把 F407 错读成 F401。
+  const relative = normalizeSvdRelative(selected.svd);
   if (relative === "" || relative.split("/").includes("..")) return null;
   const svdPath = path.resolve(cached.dir, relative);
   const within = path.relative(cached.dir, svdPath);
@@ -712,7 +719,7 @@ export function loadCachedDfpSvd(chip: string, env: NodeJS.ProcessEnv = process.
   if (!stat.isFile()) return null;
   const key = svdPath + "|" + String(stat.mtimeMs) + "|" + String(stat.size) + "|" + line + "|" + pack + "@" + cached.version;
   const hit = dfpSvdCache.get(key);
-  if (hit !== undefined) return { device: hit.device, pack, version: cached.version, path: svdPath };
+  if (hit !== undefined) return { device: hit.device, line, pack, version: cached.version, path: svdPath };
   let xml = "";
   try {
     xml = fs.readFileSync(svdPath, "utf8");
@@ -725,7 +732,7 @@ export function loadCachedDfpSvd(chip: string, env: NodeJS.ProcessEnv = process.
     schema: 2,
     line,
     device: document.device !== "" ? document.device : selected.name,
-    family: familyFromChip(chip),
+    family: familyFromChip(chip) || dfpLineFromPack(pack),
     source: "dfp:" + pack + "@" + cached.version,
     peripherals: document.peripherals.map((peripheral) => ({
       name: peripheral.name,
@@ -748,48 +755,40 @@ export function loadCachedDfpSvd(chip: string, env: NodeJS.ProcessEnv = process.
   const parsed = parseSvd(JSON.stringify(json), svdPath, cached.version, line);
   if (parsed.device === null) return null;
   dfpSvdCache.set(key, { key, device: parsed.device });
-  return { device: parsed.device, pack, version: cached.version, path: svdPath };
+  return { device: parsed.device, line, pack, version: cached.version, path: svdPath };
 }
 
 /**
- * 型号 → SVD：优先读已缓存的 DFP，缺失时回退内置 JSON。
- * 注意这里只做“读”，不做芯片外设裁剪；裁剪由 filterSvdDeviceByMcu 统一完成。
+ * 型号 → SVD：只读已缓存的 Keil DFP，所有 STM32 系列统一走这一条；首次缺缓存由异步
+ * prepareSvdForChip 下载后再读。这里只做“读”，不做芯片外设裁剪（裁剪由 filterSvdDeviceByMcu 完成）。
  */
 export function loadSvdForChip(chip: string, env: NodeJS.ProcessEnv = process.env): ChipSvdLoad {
-  const line = lineFromChip(chip);
-  if (line === "") {
-    return {
-      device: null,
-      failure: failureOf("line-invalid", "", "", "型号里没有三位器件行号：" + quote(chip) + "；" + SVD_FULL_PROFILE_HINT + "。"),
-      source: "none",
-      line: "",
-      pack: "",
-      version: "",
-      note: "型号里没有可识别的 STM32 器件行号。",
-    };
-  }
   const dfp = loadCachedDfpSvd(chip, env);
   if (dfp !== null) {
     return {
       device: dfp.device,
       failure: null,
       source: "dfp",
-      line,
+      line: dfp.line,
       pack: dfp.pack,
       version: dfp.version,
       note: "位域解释来自 DFP " + dfp.pack + "@" + dfp.version + "（" + dfp.device.peripherals.length + " 个外设 / " + dfp.device.counts.registers + " 个寄存器）",
     };
   }
-  const loaded = loadSvd(line, env);
+  const line = lineFromChip(chip);
+  const pack = dfpPackNameForPart(chip);
+  const hint = SVD_DFP_HINT;
+  const message = pack === null
+    ? "无法从型号 " + quote(chip) + " 推导 Keil DFP 包名；请检查型号是否为完整 STM32 订货号。"
+    : "本机还没有 " + chip + " 可用的 DFP SVD（" + pack + "）。运行期统一使用 Keil DFP SVD，不回退旧 F1 精简表；" + hint + "。";
   return {
-    ...loaded,
-    source: loaded.device === null ? "none" : "assets",
+    device: null,
+    failure: { ...failureOf("svd-missing", line || (pack === null ? "" : pack), "", message), hint },
+    source: "none",
     line,
-    pack: "",
-    version: loaded.device === null ? "" : loaded.device.version,
-    note: loaded.device === null
-      ? (usesLegacyAssetOverride(env) ? "DFP 未缓存，离线比对夹具也读不到" : "DFP 未缓存，运行期派生 SVD 缓存尚未生成或上游获取失败")
-      : (usesLegacyAssetOverride(env) ? "位域解释来自离线比对夹具 SVD line=" + line : "位域解释来自运行期由上游原始 SVD 现场派生的精简表 line=" + line),
+    pack: pack ?? "",
+    version: "",
+    note: "位域解释只来自按型号缓存的 Keil DFP SVD，不回退旧 F1 精简表。",
   };
 }
 
