@@ -1,10 +1,12 @@
 # 更新日志
 
-## 未发布
+## 0.2.3 — 2026-12-22
+
+本版是基于 0.2.2 的维护版：集中修复工具链配置面板、apptrace 路径和观测测试夹具，暂隐顶部预留页签，并收录 ESP32 无线数据链路补测与文档同步；无破坏性变更。
 
 ### 界面
 
-- **暂时隐藏顶部 demo1 / demo2 预留页签（S509）**：按用户 2026-12-22 要求先隐藏这两个占位按钮，但保留代码并于开发笔记 S509 备案。`client/src/01-core.js` 新增 `const SHOW_RESERVED_WORKBENCH_TABS = false;`，`TitleBar` 用该开关决定是否渲染原有 `["demo1", "demo2"]` 占位节点；隐藏时留同宽 spacer 保持右侧工程选择位置不变。之后用户说「把隐藏的 demo1 demo2 按钮还原」时，把常量改为 `true`、`npm run build` 并刷新/重载插件即可，原始名称、样式和提示均在源码中。真实浏览器验证顶栏只剩 `[ 调试台 ]` 与工程选择，`document.body.innerText` 不含 demo1/demo2；README / README_EN 同步说明。`npm run build` / `npm run typecheck` 通过，`npm test` 130 套件 / 1709 项通过，`test:size` 2721.0 KB / 10151.2 KB / 394 文件，`test:pack` 通过。
+- **暂时隐藏顶部 demo1 / demo2 预留页签（S509）**：按用户 2026-12-22 要求先隐藏这两个占位按钮，但保留代码并于开发笔记 S509 备案。`client/src/01-core.js` 新增 `const SHOW_RESERVED_WORKBENCH_TABS = false;`，`TitleBar` 用该开关决定是否渲染原有 `["demo1", "demo2"]` 占位节点；隐藏时留同宽 spacer 保持右侧工程选择位置不变。之后用户说「把隐藏的 demo1 demo2 按钮还原」时，把常量改为 `true`、`npm run build` 并刷新/重载插件即可，原始名称、样式和提示均在源码中。真实浏览器验证顶栏只剩 `[ 调试台 ]` 与工程选择，`document.body.innerText` 不含 demo1/demo2；README / README_EN 同步说明。`npm run build` / `npm run typecheck` 通过，`npm test` 130 套件 / 1709 项通过，`test:size` 2721.4 KB / 10152.0 KB / 394 文件，`test:pack` 通过。
 
 ### 修复
 
@@ -18,7 +20,7 @@
 
 ### 文档
 
-- **画布说明从 0.1.16 快照更新到 0.2.2**：`docs/canvas.md` 补上 ESP-IDF ELF 定位与架构对应的 `readelf`、ESP32 的 `esp32-gdb` GDB/MI 快照后端（暂停/恢复、每批最多 32 条读取命令、写入后读回、与调试台互斥）、ESP32 不支持 RTT 数据源、独立 Monitor 会话的 24 小时租约，以及轮询与页面行为；修正过时的「无采样导出」说法，改为画布右键菜单可导出当前 Monitor 采样缓冲 CSV 与流程 JSON（仍无历史记录/时间轴回放 UI）；同步分层表、Web API 参数与 0.2.2 验收统计（130 套件 / 1708 项通过，包体 2715.0 KB）。
+- **画布说明从 0.1.16 快照更新到 0.2.3**：`docs/canvas.md` 补上 ESP-IDF ELF 定位与架构对应的 `readelf`、ESP32 的 `esp32-gdb` GDB/MI 快照后端（暂停/恢复、每批最多 32 条读取命令、写入后读回、与调试台互斥）、ESP32 不支持 RTT 数据源、独立 Monitor 会话的 24 小时租约，以及轮询与页面行为；修正过时的「无采样导出」说法，改为画布右键菜单可导出当前 Monitor 采样缓冲 CSV 与流程 JSON（仍无历史记录/时间轴回放 UI）；同步分层表、Web API 参数与 0.2.3 验收统计（130 套件 / 1709 项通过，包体 2721.4 KB）。
 
 ## 0.2.2 — 2026-12-21
 
@@ -77,7 +79,7 @@
 ### 升级
 
 - 已安装 `dsh-firmware@0.2.1` 或 `dsh-firmware@0.2.0`：运行 `dsh plugin --profile desktop add dsh-firmware@0.2.2`，然后完全退出并重新启动 DSH。仍在使用旧包名 `dsh-stm32` 的用户先按 0.2.1 说明卸载旧包，再安装 `dsh-firmware@0.2.2`。
-- 现有 STM32/ESP32 工程、`.ioc`、构建目录、画布、调试台布局与缓存无需迁移；新状态写入 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容。ESP32 实机验收仍仅经典 ESP32；板载 Wi-Fi/BLE 数据通道在 0.2.2 发布时尚未实机验收（2026-12-22 已补测 BLE GATT 通知与 Wi-Fi TCP，见“未发布”；Wi-Fi UDP / 蓝牙 SPP 未单独验收）。
+- 现有 STM32/ESP32 工程、`.ioc`、构建目录、画布、调试台布局与缓存无需迁移；新状态写入 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容。ESP32 实机验收仍仅经典 ESP32；板载 Wi-Fi/BLE 数据通道在 0.2.2 发布时尚未实机验收（2026-12-22 已补测 BLE GATT 通知与 Wi-Fi TCP，见 0.2.3；Wi-Fi UDP / 蓝牙 SPP 未单独验收）。
 
 ## 0.2.1 — 2026-12-20
 

@@ -1,13 +1,13 @@
 # 开发笔记（原 README）
 
-> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布；以下记录保留当时写作口径。
+> 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布，其后记录随 **0.2.3**（2026-12-22）发布；以下记录保留当时写作口径。
 
 ## 2026-12-22：暂时隐藏顶部 demo1 / demo2 预留页签（S509）
 
 - 用户要求（2026-12-22）：「先隐藏掉这两个按钮吧，但记录在案，之后我说把隐藏的demo1demo2按钮还原，你要能想起来」。这两个是工作台顶栏的预留页签，不是现有功能。
 - 实现（可逆开关）：`client/src/01-core.js` 在 `TitleBar` 前新增 `const SHOW_RESERVED_WORKBENCH_TABS = false;`；原来渲染 `["demo1", "demo2"]` 的 div（名称、data-tab、title、样式）原样保留在后面的条件分支中，当前只渲染同宽的 flex spacer，所以右侧工程选择位置不变。没有删除任何页签定义或后续实现位置。
 - **恢复方法**：用户以后说「把隐藏的 demo1 demo2 按钮还原」时，把 `SHOW_RESERVED_WORKBENCH_TABS` 改为 `true`，执行 `npm run build`，必要时同步 `.dsh-stm32/harness/client.js` 并刷新/重载插件；按 S230/S509 回归断言确认 `TitleBar` 重新渲染两个占位节点即可。不要把开关或定义删掉。
-- 验证：`test/client-debug-units.test.mjs` 的 S230 断言改为确认 demo1/demo2 定义仍保留、开关为 false、`TitleBar` 条件引用开关；真实浏览器桥（同步新构建到 harness 后刷新）读取 `.d32-titlebar` 只剩 `[ 调试台 ]` 与工程选择，`document.body.innerText` 不含 demo1 或 demo2；截图 `_scratch/ui-tabs-hidden-after.png`。README / README_EN 同步为当前隐藏状态并指向 S509。`npm run build` / `npm run typecheck` 通过，`npm test` 130 套件 / 1709 项通过，`test:size` 2721.0 KB / 10151.2 KB / 394 文件，`test:pack` 通过。
+- 验证：`test/client-debug-units.test.mjs` 的 S230 断言改为确认 demo1/demo2 定义仍保留、开关为 false、`TitleBar` 条件引用开关；真实浏览器桥（同步新构建到 harness 后刷新）读取 `.d32-titlebar` 只剩 `[ 调试台 ]` 与工程选择，`document.body.innerText` 不含 demo1 或 demo2；截图 `_scratch/ui-tabs-hidden-after.png`。README / README_EN 同步为当前隐藏状态并指向 S509。`npm run build` / `npm run typecheck` 通过，`npm test` 130 套件 / 1709 项通过，`test:size` 2721.4 KB / 10152.0 KB / 394 文件，`test:pack` 通过。
 
 ## 2026-12-22：工具链配置面板回填、联动与探测修复（S508）
 
