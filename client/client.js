@@ -20239,6 +20239,10 @@ const FLOW_HEADER_H = 28;
       }
       const variableNodes = flow.nodes.filter((node) => node.type === "variable");
       const channelNodes = flow.nodes.filter((node) => FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0);
+      /* 通道源要等数据到达才知道有多少列，此时输出口还无法存在、下游也就没法先接线。
+         仅首次探测通道时暂缓“输入未连接”的校验；其它错误仍按原规则阻止运行。 */
+      const deferUnwiredInputs = options?.allowPendingChannelInputs === true
+        && channelNodes.some((node) => flowChannelCount(node) === 0);
       if (options?.disallowRtt === true) {
         const rttNode = flow.nodes.find((node) => node.type === "rtt" || (FLOW_CHANNEL_TYPES.indexOf(node.type) >= 0 && node.config?.source === "rtt"));
         if (rttNode !== undefined) return "ESP32 不支持 RTT 数据源：请把「" + flowNodeTitle(rttNode) + "」换成串口、蓝牙或 WiFi";
@@ -20301,15 +20305,18 @@ const FLOW_HEADER_H = 28;
         for (const port of flowNodeInputs(node, definitions)) {
           const wired = flow.edges.some((edge) => edge.to.nodeId === node.id
             && (flowResolveInputPort(node, edge.to.port, definitions)?.id ?? null) === port.id);
+          if (!wired && port.optional !== true && deferUnwiredInputs) continue;
           if (!wired && port.optional !== true) return "节点「" + flowNodeTitle(node) + "」的输入 " + port.label + " 未连接";
         }
         if (node.type === "radar") {
           const wiredPorts = catalog.inputs.filter((port) => flow.edges.some((edge) => edge.to.nodeId === node.id && edge.to.port === port.id)).length;
+          if (wiredPorts < 3 && deferUnwiredInputs) continue;
           if (wiredPorts < 3) return "雷达图「" + flowNodeTitle(node) + "」至少需要连接 3 个输入（当前 " + String(wiredPorts) + " 个）";
         }
         if (node.type === "curves") {
           const wiredInputs = flow.edges.filter((edge) => edge.to.nodeId === node.id
             && (flowResolveInputPort(node.type, edge.to.port)?.id ?? null) === "in").length;
+          if (wiredInputs < 1 && deferUnwiredInputs) continue;
           if (wiredInputs < 1) return "多曲线「" + flowNodeTitle(node) + "」至少需要连接 1 个输入";
           if (wiredInputs > FLOW_CURVES_MAX_INPUTS) return "多曲线「" + flowNodeTitle(node) + "」最多连接 " + String(FLOW_CURVES_MAX_INPUTS) + " 个输入";
         }
@@ -24275,7 +24282,7 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           { key: "channel-info", className: "d32-flow-hint", title: "通道数由数据源解析结果决定" },
           channelCount > 0
             ? "已检测到 " + String(channelCount) + " 个通道，输出口 CH1–CH" + String(channelCount) + " 已生成"
-            : "尚未检测到通道：在下方选择数据源并打开，收到数据后自动生成输出口",
+            : "尚未检测到通道：在下方打开数据源并点「运行流程」，先探测通道；输出口生成后再连接下游输入",
         ));
         fields.push(e(
           "div",
@@ -25373,7 +25380,17 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
           setNotice("正在编辑模块定义。返回主流程后才能运行采样。");
           return;
         }
-        const problem = flowValidate(flow.flow, image, { allowUnresolvedVariables: monitor.unsupportedReason !== "", disallowRtt: isEsp32 });
+        const validationOptions = { allowUnresolvedVariables: monitor.unsupportedReason !== "", disallowRtt: isEsp32 };
+        let problem = flowValidate(flow.flow, image, validationOptions);
+        let discoveringChannels = false;
+        if (problem !== "") {
+          /* 数据源尚未解析出列数时，先允许启动采集来探测通道；用户接好线后，运行中的流程会直接消费新连线。 */
+          const probeProblem = flowValidate(flow.flow, image, Object.assign({}, validationOptions, { allowPendingChannelInputs: true }));
+          if (probeProblem === "") {
+            problem = "";
+            discoveringChannels = true;
+          }
+        }
         if (problem !== "") {
           setNotice(problem);
           return;
@@ -25398,7 +25415,9 @@ const DSH_CANVAS_SYNC_CHANNEL = "dsh-stm32-canvas-sync";
         }
         if (channelRuntime !== null && hasSources) {
           channelRuntime.start();
-          if (monitorUnavailable && variables.length > 0) {
+          if (discoveringChannels) {
+            setNotice("正在检测通道：数据到达后会自动生成输出口，请连接下游输入；已生成的通道输出会继续供流程使用。");
+          } else if (monitorUnavailable && variables.length > 0) {
             setNotice("Monitor 变量监视暂不可用：已跳过变量读取，仅采集通道数据；通道、运算与曲线仍可使用。");
           } else if (variables.length === 0) setNotice("通道数据源已启动，采样来自数据源节点。");
         }

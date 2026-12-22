@@ -28,7 +28,7 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 - STM32 读取走 OpenOCD Tcl 批量合并的 `mdb`，或 probe-rs CLI 后端；`direct` 默认非侵入读取，`snapshot` 在每次读取时短暂 halt / resume。ESP32 走独立的 `Esp32DebugEngine`，通过 GDB/MI `-data-read-memory-bytes` 批量读取（每批最多 32 条命令）：画布会强制使用 `snapshot`，每次读取前暂停目标、读完后恢复运行（失败路径也会尝试恢复），不能把这条路径称为非侵入读取。状态栏展示读取耗时、实际间隔与抖动；读取失败会重连，连续失败与运行期间 ELF 变化会停止并给出分类建议。
 - 支持触发方式 `off / rising / falling / high / low`，单次或连续、保持时间、超时与预触发样本。等待触发时显示当前值，曲线用标记线标出触发时刻。
 - 变量检查器可写标量（bool、整数、f32/f64）：只允许写 RAM，拒绝 Flash/系统区/选项字节，按 ELF 字节序编码；写入短暂暂停目标并恢复，写入后从目标地址读回并逐字节校验，成功消息为「已写入并读回确认」，保留最近 100 条写入结果。STM32 由 `write.ts` 做范围/编码并在后端内存连接上写入；ESP32 由 GDB/MI `-data-write-memory-bytes` 写入（单次不超过 64 字节），服务层仍统一做可写范围、写入后读回与比对。旧 HTTP 接口为 `/monitor/write` 与 `/monitor/writes`。
-- 通道数据源节点包括串口、蓝牙（SPP/BLE）、WiFi（TCP/UDP）与 RTT；属性面板复用通道页的协议配置，检测到 N 路后生成 CH1–CHN 输出口。纯通道流程不依赖 ELF / 探针，变量与通道混用时按真实时间戳对齐。RTT 仅面向 STM32 的 OpenOCD / probe-rs；ESP-IDF 工程不支持 RTT 数据源，流程含 RTT 节点时前端在运行前拒绝并提示改用串口、蓝牙或 WiFi。
+- 通道数据源节点包括串口、蓝牙（SPP/BLE）、WiFi（TCP/UDP）与 RTT；属性面板复用通道页的协议配置，检测到 N 路后生成 CH1–CHN 输出口。首次尚无输出口时，直接点「运行流程」会先启动通道探测（暂缓下游未接线校验），收到数据并生成端口后再接线。纯通道流程不依赖 ELF / 探针，变量与通道混用时按真实时间戳对齐。RTT 仅面向 STM32 的 OpenOCD / probe-rs；ESP-IDF 工程不支持 RTT 数据源，流程含 RTT 节点时前端在运行前拒绝并提示改用串口、蓝牙或 WiFi。
 - 同一物理接口且配置一致的多个通道节点共享一条连接；同接口但配置冲突时在保存/运行前报错。
 - **运行、暂停/继续、清空采样**：暂停冻结当前曲线与时间轴；继续后从原图接着画，不出现暂停区间的断线；清空丢弃历史并继续接收新样本，清空后从新样本重新开始编号。
 - **采样导出与历史回放**：画布右键菜单提供「导出采样 CSV」与「导出流程 JSON」。CSV 导出的是当前内存里的 Monitor 变量采样缓冲（序号、`时间(ms)`、`时间(ISO)` 与各采样变量的值，带 BOM），不包含通道原始流，也不是历史记录库。画布不提供「开始记录」、历史列表或时间轴回放 UI；后端 `src/engine/monitor/recording.ts` 与旧 `/monitor/recording(s)` 接口保留以兼容旧客户端，画布页面不会自动启动记录。主机自身的工具调用证据仍在调试台会话中维护，与采样记录无关。
@@ -47,7 +47,7 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 
 ## 流程求值
 
-- 前端按采样批次对流程做拓扑求值（DAG）；循环依赖、缺失输入、未知端口与非法参数导致运行前校验失败。
+- 前端按采样批次对流程做拓扑求值（DAG）；循环依赖、缺失输入、未知端口与非法参数导致运行前校验失败。例外是已配置的通道源尚无通道数时：探测阶段只暂缓“输入未连接”，其它校验不变；通道生成后仍要求接好所需输入才能正常求值。
 - 变量采样由后端 `MonitorService` 完成（按工程选择 STM32 Tcl / probe-rs 或 ESP32 GDB 后端），通道数据源通过 `/wave/stream` SSE 独立读取；流程消费 `{seq, t, at, values, channels}` 样本，不阻塞探针读取。每个节点的历史供仪表盘量程与嵌入曲线使用，样本总量上限 20000。
 - 流程每次编辑后约 300 ms 自动保存到工程 `.dsh-firmware/flow.json`；页面使用 localStorage 仅作离线兜底。关闭/刷新前的未保存保护、流程导入导出与快捷键继续可用。
 
@@ -103,5 +103,5 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 - `test/subflow-units.test.mjs` **S481**、`test/subflow-advanced-units.test.mjs` **S482**：定义/动态端口/参数绑定/实例隔离、选区封装与编辑器；多层嵌套、递归/深度/预算校验、接口/参数管理、模块库导入导出。
 - `test/client-debug-units.test.mjs`：画布入口、流程求值、曲线/图表、监视表隐藏列、普通滚轮与样式回归等界面断言（含 S483–S488 等）；子流程前端断言在 S481 / S482。
 - `test/monitor-*units.test.mjs`：采样状态机、触发、重连、写变量、旧记录库与只读访问；`test/esp32-monitor-units.test.mjs`：ESP-IDF 符号/后端选择、独立 GDB 会话、快照读取与恢复、写后读回、调试台互斥；`test/project-conf-units.test.mjs`：工程清单身份、原子写入、改名与旧索引处理。
-- `node test/run-units.mjs`：全量 **131 个套件、1727 项通过，0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`node scripts/pack-size.mjs` 通过（2730.2 KB / 上限 3906.3 KB，解包 10188.9 KB / 394 文件）。
+- `node test/run-units.mjs`：全量 **131 个套件、1728 项通过，0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`node scripts/pack-size.mjs` 通过（2731.9 KB / 上限 3906.3 KB，解包 10192.9 KB / 394 文件）。
 - 真实硬件回归（ST-Link + STM32F103C8T6）：RTT 实时数据、暂停/继续、清空、自动排版与曲线交互；真实 demo ELF 验证 Agent 工具及其 undo。ESP32 侧（经典 ESP32 + 外部 J-Link V9 + OpenOCD/GDB，S507 经浏览器桥真实页面）验证了变量列表、连续采样、暂停/继续、清空、监视表、数值显示、实时曲线、CSV 导出、写入 1234 后读回并恢复 0、停止释放探针与调试台互斥；这张经典板之外的 target、板载无线数据通道仍不在该轮实机验收范围内。测试结束应停止采样并确认无残留 `openocd` 进程。

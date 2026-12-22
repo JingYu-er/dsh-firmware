@@ -3669,3 +3669,40 @@ test("S508：工具链配置面板不改写自动推导的 Bin 目录，改 MSYS
   assert.ok(client.includes('"Bin 目录（每行一条；留空由 MSYS2 根推导）"') && !client.includes("附加 Bin 目录"), "标签说明留空推导，不再暗示会追加自定义目录");
   assert.ok(client.includes('className: "d32-config-bin-hint"') && client.includes('"aria-describedby": "dsh-stm32-bindirs-hint"'), "自动推导提示与输入框关联");
 });
+
+test("S518：未知通道数的数据源可先探测，生成输出口前不因下游未接线而无法启动", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const api = new Function(
+    "WAVE_PROTOCOLS", "WAVE_DEFAULTS", "waveStreamSource",
+    client.slice(client.indexOf("const FLOW_STORAGE_PREFIX"), client.indexOf("function createCanvasSyncChannel"))
+      + "; return { flowValidate, flowNodeOutputs, evaluateFlow };",
+  )(
+    [{ key: "text" }, { key: "binary" }, { key: "frame" }, { key: "raw" }],
+    { wifiHost: "192.168.4.1", wifiPort: 8080, rttAddress: "0x20000000" },
+    (cfg) => cfg?.source === "rtt" ? "rtt" : cfg?.source === "wifi" ? "wifi" : cfg?.source === "bt" && cfg?.btMode === "ble" ? "bt" : "serial",
+  );
+  const source = (channels) => ({
+    id: "serial",
+    type: "serial",
+    config: { source: "serial", protocol: "text", port: "COM6", baudRate: "2000000", channels: channels },
+  });
+  const flow = (channels, sourcePatch = {}) => ({
+    nodes: [Object.assign(source(channels), { config: Object.assign({}, source(channels).config, sourcePatch) }), { id: "plot", type: "curves", config: {} }],
+    edges: [],
+    definitions: [],
+  });
+  const pending = flow(0);
+  assert.equal(api.flowNodeOutputs(pending.nodes[0], []).length, 0, "通道数未知时没有输出口可接");
+  assert.match(api.flowValidate(pending, null), /多曲线「多曲线」至少需要连接 1 个输入/, "严格校验仍阻止完整运行");
+  assert.equal(api.flowValidate(pending, null, { allowPendingChannelInputs: true }), "", "仅探测通道时暂缓下游未接线校验");
+  const invalidFilter = flow(0);
+  invalidFilter.nodes.push({ id: "bad-filter", type: "filter", config: { alpha: 2 } });
+  assert.match(api.flowValidate(invalidFilter, null, { allowPendingChannelInputs: true }), /alpha 必须在 0–1 之间/, "放宽范围仅限未接线，其它配置错误照常报出");
+  assert.equal(api.flowValidate(flow(0, { port: "" }), null, { allowPendingChannelInputs: true }).includes("尚未选择端口"), true, "未打开/未选端口时仍不能启动");
+  assert.match(api.flowValidate(flow(9), null, { allowPendingChannelInputs: true }), /至少需要连接 1 个输入/, "端口已知道时不能再借探测绕过未接线校验");
+  assert.ok(client.includes("allowPendingChannelInputs: true"), "运行按钮接入通道探测校验");
+  assert.ok(client.includes("正在检测通道：数据到达后会自动生成输出口，请连接下游输入"), "探测启动后明确告诉用户先接线");
+  const wired = flow(0);
+  wired.edges = [{ id: "e", from: { nodeId: "serial", port: "ch1" }, to: { nodeId: "plot", port: "in" } }];
+  assert.equal(api.flowValidate(wired, null), "", "旧流程已保存连线时仍可直接运行");
+});
