@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
         gap: "16px",
         padding: "20px 24px 32px",
         maxWidth: "960px",
-        color: "inherit",
+        color: "var(--d32-text)",
         fontSize: "13px",
         lineHeight: "1.7",
       },
@@ -357,6 +357,7 @@ window.__ModuleLoader__.load({
      * 摆进设置面板的内容列（settings.section 的所有者只保证一个 close 回调）。
      */
     function Stm32Section() {
+      const scheme = useHostScheme();
       const [snapshot, setSnapshot] = useState(null);
       const [configError, setConfigError] = useState("");
       const [loadingConfig, setLoadingConfig] = useState(true);
@@ -801,7 +802,7 @@ window.__ModuleLoader__.load({
 
       return e(
         "div",
-        { style: styles.root, className: "d32-page" },
+        { style: styles.root, className: "d32-page", "data-scheme": scheme },
         e("h2", { style: styles.title }, "DSH Firmware 设置"),
         e(
           "p",

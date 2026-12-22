@@ -2,6 +2,12 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布，其后记录随 **0.2.3**（2026-12-22）发布；以下记录保留当时写作口径。
 
+## 2026-12-22：设置页在浅色模式下仍是深色底（S512）
+
+- 现象与根因：用户截图里宿主浅色，设置面板的 `DSH Firmware 设置` 一节整块仍是深底，标题、说明与输入框文字对比度很低。组件 `Stm32Section` 是独立的 `settings.section` 插槽，根节点虽带 `.d32-page`，但从未调用 `useHostScheme()` 或挂 `data-scheme`，所以 `.d32-page` 的默认深色令牌全部生效；`styles.root.color: "inherit"` 还覆盖了 CSS 的主题文字色，导致文字由父级继承，在浅色宿主上出现暗字配深底。
+- 修改（`client/src/01-core.js`）：在 `Stm32Section` 顶部调用 `useHostScheme()`，返回根节点增加 `"data-scheme": scheme`，`styles.root.color` 从 `"inherit"` 改为 `"var(--d32-text)"`。设置节的卡片边框、输入框、textarea、提示、主要按钮、结果提示和调试设置块原本就使用 `--d32-*` 令牌，现在能随 `data-scheme` 正确切换；无需修改宿主的设置弹窗外壳。
+- 回归与验证：`test/client-debug-units.test.mjs` 的 S256 主题测试追加 S512 断言（`Stm32Section` 调用主题 hook、根节点挂 `data-scheme`、根文字用令牌而不是 `inherit`）。`npm run build`、`npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.2 KB / 10172.6 KB / 394 文件**（上限 3906.3 KB，护栏通过）；`test:pack` 通过。真实浏览器对照装置（`real=1`，一次性登录注入后连当前 DSH 11654 的真实配置接口）：白底宿主下设置节 `data-scheme="light"`，背景 `rgb(255,255,255)`、文字 `rgb(59,59,59)`、输入框文字 `rgb(59,59,59)` / 边框 `rgb(229,229,229)`、保存按钮 `rgb(59,59,59)` 底白字、卡片边框 `rgb(229,229,229)`，页面正常显示 `C:/Users/Admin/.dsh-stm32/config.json` 路径与 MSYS2/CubeMX 值；把宿主 body 改回暗色后设置节切到 `data-scheme="dark"`、背景 `rgb(31,31,31)`、文字 `rgb(204,204,204)`，原先的深色表现未变。浏览器截图：`demo/_scratch/settings-light-after-top.png`、`demo/_scratch/settings-light-after-bottom.png`。本轮没有改版本或 tag，仍为 0.2.3，只提交 main。
+
 ## 2026-12-22：通道图在浅色模式下仍是深色底（S511）
 
 - 现象与根因：用户截图里宿主已是浅色，通道页的图仍是整块深色底。`WaveCanvas` 没有读取宿主主题：背景、空态文字、网格、刻度与系列色都是深色字面量，`uPlot` 的坐标轴和网格也写死半透明白。外围的通道色点和图上浮层同样是暗底样式。

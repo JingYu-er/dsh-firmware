@@ -726,6 +726,10 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes("color: #ffffff; border-left-color"), false, "活动条选中态不能再写死白字");
   assert.equal(CLIENT.includes("background: var(--d32-sel); color: #ffffff; }"), false, "文件树选中态不能再写死白字");
   assert.equal(CLIENT.includes(" .d32-debug-toolbar { background: var(--d32-panel); border-color: var(--d32-line-2); box-shadow: 0 2px 8px rgba(0,0,0,.12); }"), true, "浅色调试工具条也走 D32 令牌");
+  // S512：设置节是独立 settings.section 根节点，不继承调试台的 data-scheme；必须自己跟宿主主题。
+  assert.ok(CLIENT.includes('function Stm32Section() {\n      const scheme = useHostScheme();'), "设置节也要读取宿主主题");
+  assert.ok(CLIENT.includes('{ style: styles.root, className: "d32-page", "data-scheme": scheme }'), "设置节根节点要挂 data-scheme");
+  assert.ok(CLIENT.includes('maxWidth: "960px",\n        color: "var(--d32-text)",\n        fontSize: "13px",'), "设置节根文字走主题令牌，不能 color: inherit");
 });
 
 test("高亮用的标签名必须真的存在，写错一个就会把编辑器带崩（S257）", () => {
