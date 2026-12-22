@@ -2,6 +2,14 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布；以下记录保留当时写作口径。
 
+## 2026-12-22：ESP32 板载 BLE 通知与 Wi-Fi TCP 真机补测
+
+- 背景：用户加强供电后要求再试 ESP32 蓝牙与 Wi-Fi。板卡仍是经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash；CH340 从昨天的 COM6 重枚举为 COM5（官方启动日志正常，电源加强前射频失败更像供电问题）。两个示例都在 `demo/_scratch`（`esp32-ble-demo`、`esp32-wifi-demo`），不改产品源码或正式工具。
+- BLE：官方加密 `ble_uart` 示例（`.encrypted=true`）会触发 Windows 配对，用户问到配对码；换成关闭加密的临时流式测试固件（每 100 ms 通知 `序号,三角波`）后无需配对。经真实浏览器页的插件 BLE 后端：扫描到 `BleUart-94D6` / `B8:BB:11:B9:94:D6`（RSSI约-37），`/bluetooth/ble/connect` 3.4 s 成功，发现 3 个服务、订阅 NUS 通知特征 `6e400003-b5a3-f393-e0a9-e50e24dcca9e`；`/wave/status?source=bt` 为文本、2 通道、10 Hz，CH1 递增序号、CH2 为 0–1000 三角波；断开前 35603 字节 / 4125 帧，运行状态正常。未测 Bluetooth SPP 真机链路。
+- Wi-Fi：ESP32 仅 2.4 GHz；手机热点 5 GHz 时扫不到，改 2.4 GHz 后正常。临时 station 固件连校园 `JLU.PC` 可拿 `10.67.8.12` 并 HTTP 302，但校园接入网客户端隔离导致 PC 无法连到 ESP32:33333；最终用同一手机热点端到端验收：ESP32 得 `10.118.35.165`（GW `10.118.35.170`），DNS + HTTP 探测返回 `HTTP/1.0 200 OK`；PC 端经通道页调用 `/wifi/open` 连 `10.118.35.165:33333`，页面显示「WiFi 已连接」、实时曲线与文本日志，`/wave/status?source=wifi` 文本/2 通道/10 Hz/dropped=0，验证时 9168 字节 / 1146 帧。首次关联出现一次 reason=202，自动重试成功。测试固件只做 TCP server；Wi-Fi UDP 未单独验收。
+- 应用固件写入的两个陷阱已修在本轮临时工程：漏 `esp_mac.h` 会让 `MACSTR` 编译失败；把 24 条 WiFi 扫描记录放在 `main` 栈上导致 `A stack overflow in task main has been detected`，改全局静态数组后正常。
+- 收尾：关闭插件 WiFi、BLE 断开、停止浏览器桥与后台节点，确认 8801 与探针无残留；主机 `WLAN 3` 已切回 `JLU.PC`（10.67.27.176）；板子恢复原 `esp32-demo` UART 固件并采到 `UART0 ready`。本次仅更新文档；README/README_EN/reading-guide/esp32 的“板载 Wi-Fi/BLE 未验收”和当前 COM6 示例改为本次实测范围与 COM5/以 `esp32_probe` 为准，不把 UDP、SPP 或其它 target 写成已验收。
+
 ## 2026-12-21：ESP32 apptrace 的 traceFile 含空格路径修复
 
 - 报告：v0.2.2 后运行 `npm test`，`esp32-observability-units` 20 pass / 3 fail，三个失败都是 apptrace 用例，断言见 `expected: true` / `actual: false`。

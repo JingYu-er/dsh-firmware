@@ -7,6 +7,10 @@
 - **`esp32_trace apptrace` 拒绝含空格的 traceFile**：`runOpenOcdAppTrace` 和工具入口此前用 ASCII 白名单校验路径，带空格或中文的临时目录会被直接拒绝，导致使用带空格 `TEMP` 的机器上 `esp32-observability-units` 的 3 个 apptrace 用例失败。现在 OpenOCD telnet 命令继续走 Jim Tcl 解析：普通路径保持原样，含空格等字符的 `file://` 参数自动用花括号引用为单个词，仅拒绝花括号与控制字符。观测单测改用带空格的目录验证真实 TCP 交互，非法路径改用换行字符验证；`npm run build`、`npm run typecheck` 通过，`npm test` 130 套件 / 1708 项通过 / 0 失败，`test:size` 包体 2715.0 KB / 解包 10135.2 KB / 394 文件且护栏通过，`test:pack` 通过。
 - **串口假桥测试夹具偶发 `bridge-crashed`**：验证该修复时，`serial-fake-bridge.mjs` 在大约每十次运行中出现一次退出 1。其 `status.json` 用固定 `.tmp` 名写入，Windows 上引擎读句柄未关闭时 `renameSync` 可能短暂 EPERM/EBUSY。假桥现在用 pid+序号的临时名，并对 EPERM/EBUSY/EACCES 重试；观测套件在正常 TEMP 与带空格 TEMP 下各连跑 5 次 / 3 次均 24 pass / 0 fail。
 
+### 验证
+
+- **板载 BLE 通知与 Wi-Fi TCP 真机补测**：供电加强后，同一经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash（CH340 本次为 COM5）用 `_scratch` 临时测试固件完成通道页数据链路验收：BLE 明文 GATT 通知在扫描、连接（约 3.4 s、3 个服务、1 个订阅特征）后持续收到两路 10 Hz 序号/三角波数据，断开前累计 4125 帧 / 35603 字节；Wi-Fi 连接 2.4 GHz 手机热点（WPA2-PSK）并拿到 `10.118.35.165`，DNS + HTTP 返回 `HTTP/1.0 200 OK`，主机经 `/wifi/open` TCP 接入 ESP32:33333，通道页实时显示两路曲线，累计 1146 帧 / 9168 字节 / dropped=0。官方加密示例会弹 Windows 配对，测试固件关闭加密后无需配对；Wi-Fi UDP 与蓝牙 SPP 未单独验收，其它 target 未新增硬件验收。测试后主机 Wi-Fi 已切回 `JLU.PC`、板卡恢复原 `esp32-demo` UART 固件、桥和探针进程已释放。同步更新 README / README_EN / reading-guide / `docs/esp32.md` 的无线验收范围与 COM6→COM5 端口示例（端口会变，以 `esp32_probe` 为准）；随包 `esp32-workflow` 技能文本也去掉旧的固定 COM6 举例并重新构建 `lib/skill/esp32-workflow.js`。本次没有工具/前端行为改动，也不提交测试固件或热点口令。
+
 ### 文档
 
 - **画布说明从 0.1.16 快照更新到 0.2.2**：`docs/canvas.md` 补上 ESP-IDF ELF 定位与架构对应的 `readelf`、ESP32 的 `esp32-gdb` GDB/MI 快照后端（暂停/恢复、每批最多 32 条读取命令、写入后读回、与调试台互斥）、ESP32 不支持 RTT 数据源、独立 Monitor 会话的 24 小时租约，以及轮询与页面行为；修正过时的「无采样导出」说法，改为画布右键菜单可导出当前 Monitor 采样缓冲 CSV 与流程 JSON（仍无历史记录/时间轴回放 UI）；同步分层表、Web API 参数与 0.2.2 验收统计（130 套件 / 1708 项通过，包体 2715.0 KB）。
@@ -68,7 +72,7 @@
 ### 升级
 
 - 已安装 `dsh-firmware@0.2.1` 或 `dsh-firmware@0.2.0`：运行 `dsh plugin --profile desktop add dsh-firmware@0.2.2`，然后完全退出并重新启动 DSH。仍在使用旧包名 `dsh-stm32` 的用户先按 0.2.1 说明卸载旧包，再安装 `dsh-firmware@0.2.2`。
-- 现有 STM32/ESP32 工程、`.ioc`、构建目录、画布、调试台布局与缓存无需迁移；新状态写入 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容。ESP32 实机验收仍仅经典 ESP32；板载 Wi-Fi/BLE 数据通道尚未实机验收。
+- 现有 STM32/ESP32 工程、`.ioc`、构建目录、画布、调试台布局与缓存无需迁移；新状态写入 `.dsh-firmware`，旧 `.dsh-stm32` 继续兼容。ESP32 实机验收仍仅经典 ESP32；板载 Wi-Fi/BLE 数据通道在 0.2.2 发布时尚未实机验收（2026-12-22 已补测 BLE GATT 通知与 Wi-Fi TCP，见“未发布”；Wi-Fi UDP / 蓝牙 SPP 未单独验收）。
 
 ## 0.2.1 — 2026-12-20
 

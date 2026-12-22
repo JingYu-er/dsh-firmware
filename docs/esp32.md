@@ -1,7 +1,7 @@
 # ESP32 provider
 
 ESP32 是 `dsh-firmware` 的第二个内置 provider，使用 Espressif 官方 ESP-IDF。
-当前覆盖已安装 ESP-IDF v5.5.7 声明的 **10 个正式 target 与 2 个预览 target** 的官方事实、工程创建与编译；**硬件实机验收仍只有经典 ESP32-D0WDQ6 + 4 MB + CH340 COM6**，不把“官方编译支持/已编译”写成“全系板卡已实机验收”。
+当前覆盖已安装 ESP-IDF v5.5.7 声明的 **10 个正式 target 与 2 个预览 target** 的官方事实、工程创建与编译；**硬件实机验收仍只有经典 ESP32-D0WDQ6 + 4 MB + CH340（曾枚举为 COM6，2026-12-22 补测为 COM5）**，不把“官方编译支持/已编译”写成“全系板卡已实机验收”。
 
 ## 代码写作 SKILL（esp32-workflow）
 
@@ -123,6 +123,13 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 - ESP32 不使用 RTT 数据源：通道页和画布调色板隐藏 RTT，已有含 RTT 的流程在运行前明确报错；ESP32 的实时数据源仍为串口/蓝牙/WiFi 通道，变量采样走 GDB 快照 Monitor。
 - 验证边界：调试台适配后端测试与前端静态回归，并用静态浏览器桩注入 ESP32 provider/假 OpenOCD-GDB 响应，检查无 STM32 监视/外设树请求、构建调试面板、通用寄存器、值监视等。S502 起调试底层 ESP32 调试引擎（EspMiClient）已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/线程/调用栈、resume、释放进程等（详见上节）；S507 用真实 J-Link + `esp32-demo` 直接验证 `MonitorService → esp32-gdb`：符号定位正确，`xTickCount` 连续采样变化，`g_panic_entry_count[0]` 写入 0→1234 后读回并由下一样本确认、再恢复为 0，停止后探针已释放，调试台在 Monitor 占用时被拒绝。S507 收尾又用插件浏览器桥接真实 DSH 调试台（工程 `esp32-demo`）做了端到端实机点检：真实变量列表 5918 个 / 5759 个可用；开始、暂停/继续、清空、实时曲线连线、数值显示、监视表、写入读回与恢复、CSV 导出均正常（`xTickCount` 持续变化，`g_panic_entry_count[0]` 1234→0 读回确认）；测试后已停采样、恢复原流程并关桥。实测同时修正了运行前 probe 卡片仍显示 STM32 Tcl 标签、idle 页脚仍写非侵入读取的文案（现为 OpenOCD + GDB · 沿用调试台配置与快照读取）。现有通用边界：运行中新加变量节点需停止并重新运行才被采样；调试台点选/写入等设备相关主链路、面板构建、串口烧录与外设树另有离线/真机复验，详见 `CHANGELOG.md`。
 
+### 板载无线通道真机补测（2026-12-22）
+
+- 供电加强后，同一块经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash（本次 CH340 枚举 COM5，IDF v5.5.7）通过临时 scratch 固件补测了板载无线到插件通道页的数据链路。测试固件不随包发布，不是新工具或新的认证范围。
+- **BLE（GATT 通知）**：临时固件基于官方 `ble_uart_service` 示例，用 `.encrypted=false` 的明文连接，每 100 ms 通知一行 `序号,100 ms 三角波`。经浏览器桥接的真实通道页用插件 BLE 后端扫描到 `BleUart-94D6`（`B8:BB:11:B9:94:D6`），`/bluetooth/ble/connect` 约 3.4 s 成功，发现 3 个服务、订阅 1 个通知特征 `6e400003-b5a3-f393-e0a9-e50e24dcca9e`。`/wave/status?source=bt` 为文本协议、2 通道、10 Hz；抽样读得 CH1 序号递增、CH2 为 0–1000 三角波，断开前累计 4125 帧 / 35603 字节且连接状态 running。官方示例的 `encrypted=true` 会触发 Windows 配对；改用测试固件关闭加密后无需配对。此轮未验收 Bluetooth SPP 的真实设备链路。
+- **Wi-Fi（TCP 数据源）**：临时 station 固件连接 2.4 GHz 手机热点（WPA2-PSK）后取得 IP `10.118.35.165` / 网关 `10.118.35.170`，DNS 与 HTTP 探测返回 `HTTP/1.0 200 OK`；固件随后作为 TCP 服务端监听 33333，每 100 ms 推送序号和三角波两列。主机与 ESP32 在同一热点下，经真实通道页调用 `/wifi/open` 连接 `10.118.35.165:33333`，显示「WiFi 已连接」、实时约 8.7–10 Hz 的 CH1/CH2 曲线与文本日志；`/wave/status?source=wifi` 为 2 通道、10 Hz、累计 1146 帧 / 9168 字节且 dropped=0。首次连接出现一次 `WIFI_EVENT_STA_DISCONNECTED reason=202`，自动重试后成功；ESP32 只能使用 2.4 GHz。校园网 `JLU.PC` 上 ESP32 本身能拿 IP 并访问 HTTP，但热点/接入网客户端隔离使主机连不到 ESP32:33333，因此端到端验证改用手机热点。Wi-Fi UDP 与 BLE SPP 未单独真机验收，其它 target 的无线也未验收。
+- 测试后已断开 BLE、关闭主机 TCP 通道、停桥并释放探针，板子恢复原 `esp32-demo` UART 固件，主机 Wi-Fi 也从热点切回 `JLU.PC`。截图与示例固件只留在 `demo/_scratch`，没有提交测试固件或热点口令。
+
 ## 观测与崩溃分析
 
 - `esp32_crash_decode` 接受日志文本或文件，解析 Xtensa/RISC-V panic（PC/MEPC/MTVAL/MCAUSE/寄存器/Backtrace）、abort/assert、任务看门狗、栈溢出/金丝雀、`ELF file SHA256:` 等；ANSI/空行/普通日志不误判成崩溃。给定真实 ELF（或工程唯一 ELF）时，用官方 addr2line（首选）或 gdb 只读解析地址到函数/源码行并保留内联层；无 ELF/多 ELF/缺工具均明确 `unresolved` 原因，不对 32 位地址做 Thumb 清位。已用 IDF 自带真实 `test.elf` 验证符号化。
@@ -132,13 +139,13 @@ SHA-256、总字节数和完整性摘要，文件还记录 IDF 版本/根目录�
 
 ## 真机流程
 
-必须显式给出 ESP32 烧录口，例如本机验收板为 **COM6**（不要传 STM32/DAPLink 的 COM4/COM5）：
+必须显式给出 ESP32 烧录口：本机验收板在 2026-12-21 枚举为 COM6，供电加强后于 2026-12-22 重新枚举为 **COM5**。串口号可能随复位、供电或驱动变化，先以 `esp32_probe` 读到的 CH340 端口为准；不要按编号猜，也不要把其它设备的 COM 口当 ESP32：
 
-1. `esp32_probe {port:"COM6"}`：确认芯片和 Flash；写派生事实缓存。
+1. `esp32_probe {port:"COM5"}`：确认芯片和 Flash；写派生事实缓存。
 2. `esp32_project_create {projectDir:"...\\esp32-smoke", name:"esp32_smoke", target:"esp32"}`。
 3. `esp32_build {projectDir:"...\\esp32-smoke"}`。
-4. `esp32_flash {projectDir:"...\\esp32-smoke", port:"COM6"}`：默认 460800；输出中必须看到校验证据。
-5. `esp32_logs {port:"COM6", seconds:5, reset:true}`：抓取 ROM/应用启动日志。
+4. `esp32_flash {projectDir:"...\\esp32-smoke", port:"COM5"}`：默认 460800；输出中必须看到校验证据。
+5. `esp32_logs {port:"COM5", seconds:5, reset:true}`：抓取 ROM/应用启动日志。
 
 注意：IDF 新工程的默认 Flash 配置可能是 2 MB，而 `esp32_probe` 的板卡事实可能读到 4 MB。创建时显式传 `flashSize:"4MB"` 会把 `CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y` 写入 `sdkconfig.defaults`，避免烧录后启动时出现 “Detected size(4096k) larger than … (2048k)” 警告。插件不自动猜 Flash 大小。
 
@@ -190,7 +197,7 @@ I (...) main_task: Returned from app_main()
 
 - ESP32 原生工具始终使用 `esp32_*`；其中 doctor/build/flash 与 debug_session/debug_eval/debug_stop 六项同时参与共享公共入口，其余未共享能力不伪装成 `firmware_*`。
 - ESP32 不实现 STM32 的 `.ioc`/CubeMX 图形配置；本轮也明确不做 Flash encryption、secure boot 或 eFuse 写入。`esp32_trace` 是串口日志/OpenOCD apptrace，不是 STM32 RTT；ESP32 不提供 RTT 数据源或节点，画布变量采样是 GDB 快照 Monitor，不是 STM32 Tcl 非侵入读取或 RTT 的等价物。
-- `firmware_doctor`、`firmware_build`、`firmware_flash`、`firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 是 **stm32 / esp32 共享路由**：识别 ESP-IDF 工程后自动走 ESP32 实现，返回值保留该实现的原生报告并附带 `provider:"esp32"`；也可 `provider:"esp32"` 显式选择。`firmware_flash` 仍必须给 ESP32 的 `port:"COM6"`（STM32 的适配器参数不会被转发）。完整优先级和拒绝规则见 [Provider 路由](providers.md#共享路由如何选-provider)。
+- `firmware_doctor`、`firmware_build`、`firmware_flash`、`firmware_debug_session`、`firmware_debug_eval`、`firmware_debug_stop` 是 **stm32 / esp32 共享路由**：识别 ESP-IDF 工程后自动走 ESP32 实现，返回值保留该实现的原生报告并附带 `provider:"esp32"`；也可 `provider:"esp32"` 显式选择。`firmware_flash` 仍必须给 ESP32 的实际串口 `port`（本机当前为 `"COM5"`，以 `esp32_probe` 为准；STM32 的适配器参数不会被转发）。完整优先级和拒绝规则见 [Provider 路由](providers.md#共享路由如何选-provider)。
 - `firmware_serial`、`firmware_pdf_read`、数据手册与器件搜索等仍是 STM32 provider 名义下的直接公共入口，不参与本路由；它们的通用串口/文档逻辑没有因本轮改名或复制。ESP32 专属安装、板卡探测、创建工程、固件包刷新、工程信息和启动日志继续用 `esp32_*` 原生入口。
 - STM32 的 41 个原生工具名（其中16个现在是兼容别名）、10个 STM32 独有公共名和专用 `stm32_ioc_*` 等全部保留；旧名直连 STM32，不经过路由。
 

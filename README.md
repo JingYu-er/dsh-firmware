@@ -8,7 +8,7 @@
 
 `dsh-firmware` 是面向多芯片固件开发的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件。当前完整支持 STM32：41 项原生能力、7 条斜杠命令与随包下发的 `stm32-workflow` SKILL，把「工具链探测 → 建工程 → 改 `.ioc`（含时钟）→ 生成代码 → 编译 → 烧录 → 调试 → 回读寄存器」这条链交给模型执行，另有串口交互（Windows）与会话内的「调试台」面板。
 
-ESP32 provider 是**实验性支持**：0.2.2 随包发布 21 项原生工具和 6 个共享路由。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布已接入变量监视：按工程固定走 OpenOCD + GDB 快照采样（每次读取短暂暂停目标、读后恢复），支持变量组/监视表与写后读回，RTT 仍不支持。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB（ESP-IDF v5.5.7，用 CH340 COM6 真机建工程、编译、460800 校验烧录与采集启动日志，并用外部 J-Link V9/WinUSB 四线 JTAG 验证 GDB 调试）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。本版同时新增随包下发的 `esp32-workflow` SKILL：把 ESP-IDF 工程的 `main` 入口、`app_`/`svc_`/`drv_` 三层组件、FreeRTOS/ISR、配置与分区事务以及 build→flash→logs 的验收边界写成硬规范。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；S502 起 ESP32 调试引擎 EspMiClient 已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/调用栈与 resume，并通过浏览器桥在 `esp32-demo` 调试台点检了继续/暂停/复位/停止/重开、断点、步过、工程外步入跳过、局部变量、调用栈、寄存器与 `$pc` 值监视；其余按钮与异常路径未逐项实机验收，也不把官方支持/编译通过或桩通过冒充实机验收。
+ESP32 provider 是**实验性支持**：0.2.2 随包发布 21 项原生工具和 6 个共享路由。新增全型号官方矩阵（含预览 target）、`sdkconfig` 文本事务、分区规划与 OTA 镜像清单验证、OpenOCD/GDB 调试三件套、串口日志/apptrace、变量/寄存器短采样及 Xtensa/RISC-V 崩溃符号化。共享入口除 `firmware_doctor` / `firmware_build` / `firmware_flash` 外也覆盖 `firmware_debug_session` / `firmware_debug_eval` / `firmware_debug_stop`，可按工程识别或 `provider:"stm32"|"esp32"` 显式选择。调试台也能按工程自动接入 ESP32：提供运行/暂停/单步、变量与调用栈、断点、通用寄存器、值监视/硬件观察点和侧栏构建/显式串口烧录；ESP32 画布已接入变量监视：按工程固定走 OpenOCD + GDB 快照采样（每次读取短暂暂停目标、读后恢复），支持变量组/监视表与写后读回，RTT 仍不支持。硬件实证仍只有经典 ESP32-D0WDQ6 rev v1.1 / 4 MB（ESP-IDF v5.5.7，用 CH340 COM6 真机建工程、编译、460800 校验烧录与采集启动日志，并用外部 J-Link V9/WinUSB 四线 JTAG 验证 GDB 调试）；其他安装 target 的编译结果和限制见 [ESP32 provider](docs/esp32.md)。本版同时新增随包下发的 `esp32-workflow` SKILL：把 ESP-IDF 工程的 `main` 入口、`app_`/`svc_`/`drv_` 三层组件、FreeRTOS/ISR、配置与分区事务以及 build→flash→logs 的验收边界写成硬规范。**不做** `.ioc` 式图形配置、Flash encryption、secure boot 或 eFuse 写入；S502 起 ESP32 调试引擎 EspMiClient 已用外部 J-Link（WinUSB）+ OpenOCD 在经典 ESP32 上实机验证启动、halt、读 PC/调用栈与 resume，并通过浏览器桥在 `esp32-demo` 调试台点检了继续/暂停/复位/停止/重开、断点、步过、工程外步入跳过、局部变量、调用栈、寄存器与 `$pc` 值监视；其余按钮与异常路径未逐项实机验收，也不把官方支持/编译通过或桩通过冒充实机验收。2026-12-22 供电加强后用经典 ESP32 临时固件补测板载无线：在通道页验证 BLE 扫描、连接、GATT 通知订阅与两路数据；连接手机热点后验证 Wi-Fi TCP 两路数据及 DNS/HTTP 出网。仍仅经典 ESP32 实机；Wi-Fi UDP 与蓝牙 SPP 未单独验收。
 
 在支持范围内，同一套工具从 F1 到 H7 用法一致；遇到不支持的芯片或功能，调用时会直接说明缺什么，不会给出一份猜出来的结果。
 
@@ -22,7 +22,7 @@ ESP32 provider 是**实验性支持**：0.2.2 随包发布 21 项原生工具和
 | 寄存器名与位域 | F1 |
 | 烧录后端 | probe-rs（CMSIS-DAP / DAPLink 优先）与 OpenOCD / STM32CubeProgrammer 回退 |
 | 设备支持包 | `stm32_dfp` 按型号下载并缓存 CMSIS DFP（SVD / 启动文件 / Flash 算法） |
-| ESP32（实验性） | 0.2.2：21 项原生工具、10 个正式 + 2 个预览 target 的官方事实与编译、配置/分区/OTA、OpenOCD/GDB 与观测、调试台（外设树/断点/值监视）、画布变量 Monitor（GDB 快照采样，写后读回；RTT 不支持）；实机仅经典 ESP32，板载 Wi-Fi/BLE 未验收 |
+| ESP32（实验性） | 0.2.2：21 项原生工具、10 个正式 + 2 个预览 target 的官方事实与编译、配置/分区/OTA、OpenOCD/GDB 与观测、调试台（外设树/断点/值监视）、画布变量 Monitor（GDB 快照采样，写后读回；RTT 不支持）；实机仅经典 ESP32，已补测板载 BLE 通知与 Wi-Fi TCP（Wi-Fi UDP / 蓝牙 SPP 未单独验收） |
 
 **English:** [README_EN.md](./README_EN.md) · **更新日志：** [CHANGELOG.md](./CHANGELOG.md)
 
@@ -93,9 +93,9 @@ ESP32 使用独立工具链，不经过上述 STM32 安装器：
 { "esp32_env_install": { "targets": ["esp32"] } }
 ```
 
-默认只出安装计划；确认后传 `dryRun:false, confirm:true` 才实际下载到 `D:\Espressif\esp-idf` 和 `D:\Espressif\espressif-tools`。随后用 `esp32_doctor` 检查、用 `esp32_probe { "port": "COM6" }` 读取真实板卡事实。不要把 STM32 的 COM4/COM5 传给 ESP32 工具。完整命令与边界见 [ESP32 provider](docs/esp32.md)。
+默认只出安装计划；确认后传 `dryRun:false, confirm:true` 才实际下载到 `D:\Espressif\esp-idf` 和 `D:\Espressif\espressif-tools`。随后用 `esp32_doctor` 检查、用 `esp32_probe { "port": "COM5" }` 读取真实板卡事实（本机 CH340 在供电加强后从 COM6 重枚举为 COM5；端口以 `esp32_probe` 实测为准，不要按编号猜，也不要把其它设备的 COM 口传给 ESP32 工具）。完整命令与边界见 [ESP32 provider](docs/esp32.md)。
 
-已有 ESP-IDF 工程时，公共入口同样可用：`firmware_doctor`、`firmware_build` 会从工程目录的 CMake/sdkconfig 识别 ESP32；`firmware_flash` 仍必须显式传 ESP32 的 `port:"COM6"`，不会自动选择串口。STM32 的 `stm32_*` 旧名保持直连原实现，不经过分派。
+已有 ESP-IDF 工程时，公共入口同样可用：`firmware_doctor`、`firmware_build` 会从工程目录的 CMake/sdkconfig 识别 ESP32；`firmware_flash` 仍必须显式传 ESP32 的实际串口 `port`（本机当前为 `"COM5"`，以 `esp32_probe` 为准），不会自动选择串口。STM32 的 `stm32_*` 旧名保持直连原实现，不经过分派。
 
 不确定缺什么时，先看诊断：
 
