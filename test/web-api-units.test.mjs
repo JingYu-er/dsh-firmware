@@ -78,6 +78,7 @@ test("saveConfig：写进去后能读回来，binDirs 由 msys64 推出来", () 
   const snapshot = configSnapshot(box.env);
   assert.equal(snapshot.ok, true);
   assert.equal(snapshot.exists, true);
+  assert.deepEqual(snapshot.config.binDirs, [], "只保存 msys64 时配置里的显式 binDirs 保持为空");
   assert.deepEqual(snapshot.binDirs, ["D:/app/msys64/ucrt64/bin"]);
   assert.deepEqual(snapshot.cubeMxRoots, []);
 });

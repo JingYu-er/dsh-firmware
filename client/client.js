@@ -118,6 +118,48 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    function normalizeToolchainPath(value) {
+      const text = String(value ?? "").trim().replace(/\\/gu, "/");
+      if (text === "") return "";
+      return text.replace(/\/+/gu, "/").replace(/\/+$/u, "");
+    }
+
+    /** 配置留空时由后端按同一规则推导 UCRT64 目录；前端只用它显示提示与判断字段联动。 */
+    function msysUcrtBinDir(root) {
+      const normalized = normalizeToolchainPath(root);
+      return normalized === "" ? "" : normalized + "/ucrt64/bin";
+    }
+
+    function sameConfigDirs(left, right) {
+      if (left.length !== right.length) return false;
+      return left.every(
+        (item, index) => normalizeToolchainPath(item).toLowerCase() === normalizeToolchainPath(right[index]).toLowerCase(),
+      );
+    }
+
+    /**
+     * 改 MSYS2 根时，原本由它推导或已填成新旧推导结果的 Bin 目录清空，保存后继续自动跟随；
+     * 其它显式目录原样保留，避免把用户自定的搜索路径一并抹掉。
+     */
+    function binDirsTextAfterRootChange(nextRoot, previousRoot, binDirsText) {
+      const dirs = parseBinDirs(binDirsText).map(normalizeToolchainPath).filter((item) => item !== "");
+      if (dirs.length === 0) return binDirsText;
+      const oldAuto = msysUcrtBinDir(previousRoot);
+      const newAuto = msysUcrtBinDir(nextRoot);
+      if ((oldAuto !== "" && sameConfigDirs(dirs, [oldAuto])) || (newAuto !== "" && sameConfigDirs(dirs, [newAuto]))) {
+        return "";
+      }
+      return binDirsText;
+    }
+
+    /** 探测使用表单当前值：显式 Bin 目录优先，否则按当前 MSYS2 根推导（未保存也能先探测）。 */
+    function configProbeBinDirs(binDirsText, msys64Root) {
+      const dirs = parseBinDirs(binDirsText).map(normalizeToolchainPath).filter((item) => item !== "");
+      const derived = msysUcrtBinDir(msys64Root);
+      if (dirs.length === 0 && derived !== "") dirs.push(derived);
+      return dirs;
+    }
+
     function formatBytes(bytes) {
       const value = typeof bytes === "number" && Number.isFinite(bytes) ? bytes : 0;
       if (value <= 0) return "0 B";
@@ -348,7 +390,8 @@ window.__ModuleLoader__.load({
         const config = next.config !== null && typeof next.config === "object" ? next.config : null;
         setMsys64(config === null ? "" : String(config.msys64 ?? ""));
         setCubeMxRoot(config === null ? "" : String(config.cubeMxRoot ?? ""));
-        const dirs = Array.isArray(next.binDirs) ? next.binDirs : [];
+        // 只填配置里真实保存的显式覆盖值；留空就保持留空，让页面继续显示推导提示。
+        const dirs = config !== null && Array.isArray(config.binDirs) ? config.binDirs : [];
         setBinDirsText(dirs.map((item) => String(item)).join("\n"));
       }, []);
 
@@ -420,8 +463,9 @@ window.__ModuleLoader__.load({
       const runProbe = async () => {
         setProbing(true);
         setProbeError("");
+        const probeBinDirs = configProbeBinDirs(binDirsText, msys64);
         const result = await callApi("POST", "probe", {
-          binDirs: parseBinDirs(binDirsText),
+          binDirs: probeBinDirs,
           cubeMxRoot: cubeMxRoot.trim(),
         });
         setProbing(false);
@@ -467,6 +511,19 @@ window.__ModuleLoader__.load({
       const configExists = snapshot !== null && typeof snapshot === "object" && snapshot.exists === true;
       const configDisabled = snapshot !== null && typeof snapshot === "object" && snapshot.readingDisabled === true;
       const configProblems = snapshot !== null && typeof snapshot === "object" && Array.isArray(snapshot.errors) ? snapshot.errors : [];
+      const derivedBinDir = msysUcrtBinDir(msys64);
+      const explicitBinDirs = parseBinDirs(binDirsText);
+      const explicitMatchesDerived = explicitBinDirs.length > 0 && derivedBinDir !== "" && sameConfigDirs(explicitBinDirs, [derivedBinDir]);
+      const explicitOtherDirs = explicitBinDirs.length > 0 && !explicitMatchesDerived;
+      const binDirsHint =
+        explicitBinDirs.length === 0
+          ? derivedBinDir === ""
+            ? "留空：使用默认搜索目录与自动发现。"
+            : "留空：将使用 " + derivedBinDir + "（随 MSYS2 根自动更新）。"
+          : explicitMatchesDerived
+            ? "当前显式目录与 MSYS2 根推导结果一致；清空本栏后将随 MSYS2 根自动更新。"
+            : "显式目录会覆盖 MSYS2 根推导：只使用上面填写的 Bin 目录。" +
+              (derivedBinDir === "" ? "" : " 当前根的推导目录 " + derivedBinDir + " 不参与搜索。");
 
       const configCard = e(
         "section",
@@ -494,7 +551,11 @@ window.__ModuleLoader__.load({
             value: msys64,
             spellCheck: false,
             placeholder: "示例：C:/msys64，留空表示不指定",
-            onChange: (event) => setMsys64(event.target.value),
+            onChange: (event) => {
+              const nextRoot = event.target.value;
+              setBinDirsText((text) => binDirsTextAfterRootChange(nextRoot, msys64, text));
+              setMsys64(nextRoot);
+            },
           }),
         ),
         e(
@@ -514,15 +575,25 @@ window.__ModuleLoader__.load({
         e(
           "div",
           { style: { display: "flex", flexDirection: "column", gap: "4px" } },
-          e("label", { style: { opacity: 0.8 }, htmlFor: "dsh-stm32-bindirs" }, "附加 Bin 目录（每行一条，留空将基于 MSYS2 自动推导）"),
+          e("label", { style: { opacity: 0.8 }, htmlFor: "dsh-stm32-bindirs" }, "Bin 目录（每行一条；留空由 MSYS2 根推导）"),
           e("textarea", {
             id: "dsh-stm32-bindirs",
             style: styles.textarea,
             value: binDirsText,
             spellCheck: false,
-            placeholder: "C:/msys64/ucrt64/bin",
+            placeholder: derivedBinDir !== "" ? derivedBinDir : "示例：C:/msys64/ucrt64/bin",
+            "aria-describedby": "dsh-stm32-bindirs-hint",
             onChange: (event) => setBinDirsText(event.target.value),
           }),
+          e(
+            "p",
+            {
+              id: "dsh-stm32-bindirs-hint",
+              className: "d32-config-bin-hint",
+              style: explicitOtherDirs ? { ...styles.muted, color: "var(--d32-warn)" } : styles.muted,
+            },
+            binDirsHint,
+          ),
         ),
         e(
           "div",

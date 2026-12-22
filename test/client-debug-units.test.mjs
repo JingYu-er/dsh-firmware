@@ -3604,3 +3604,43 @@ test("S487：全局控件缺省样式零特异性，流程组件的端口、关�
   assert.ok(client.includes(".d32-flow-palette-group-head { display: flex; align-items: center; gap: 5px; width: 100%; height: 27px; padding: 0 7px; border: 0; background: var(--d32-raise); color: var(--d32-text); font-family: var(--d32-font); font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }"), "节点库分组头保持紧凑高度与内边距");
   assert.ok(client.includes(".d32-flow-node-body { flex: 1 1 auto; min-height: 0; padding: 4px 0 6px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }"), "节点只在纵向放不下时滚动，端口外伸不产生横向滚动条");
 });
+
+test("S508：工具链配置面板不改写自动推导的 Bin 目录，改 MSYS2 根后能跟随，探测读取表单当前值", () => {
+  const client = readFileSync(new URL("../client/client.js", import.meta.url), "utf8");
+  const start = client.indexOf("function parseBinDirs");
+  const end = client.indexOf("function formatBytes", start);
+  assert.ok(start > 0 && end > start, "配置面板的路径辅助函数要打进客户端");
+  const helpers = new Function(
+    client.slice(start, end) +
+      "\nreturn { msysUcrtBinDir, sameConfigDirs, binDirsTextAfterRootChange, configProbeBinDirs };",
+  )();
+  assert.equal(helpers.msysUcrtBinDir(" D:\\app\\msys64\\ "), "D:/app/msys64/ucrt64/bin", "Windows 反斜杠与尾斜杠归一化");
+  assert.equal(helpers.sameConfigDirs(["D:/app/msys64/ucrt64/bin"], ["d:/APP/msys64/ucrt64/bin/"]), true, "路径比较忽略大小写与尾斜杠");
+  assert.equal(helpers.binDirsTextAfterRootChange("E:/msys64", "D:/app/msys64", ""), "", "本来就留空时继续自动推导");
+  assert.equal(
+    helpers.binDirsTextAfterRootChange("E:/msys64", "D:/app/msys64", "D:/app/msys64/ucrt64/bin"),
+    "",
+    "旧根推导出的目录在换根时清空",
+  );
+  assert.equal(
+    helpers.binDirsTextAfterRootChange("C:/msys64", "D:/app/msys64", "C:/msys64/ucrt64/bin"),
+    "",
+    "历史配置里的旧默认目录与新根推导一致时清空，改为自动跟随",
+  );
+  assert.equal(
+    helpers.binDirsTextAfterRootChange("D:/other", "C:/msys64", "E:/custom/bin\nF:/tools/bin"),
+    "E:/custom/bin\nF:/tools/bin",
+    "用户自定义的显式目录不能随换根被抹掉",
+  );
+  assert.deepEqual(helpers.configProbeBinDirs("", "D:/new_msys64"), ["D:/new_msys64/ucrt64/bin"], "Bin 留空时探测用当前表单的 MSYS2 根推导");
+  assert.deepEqual(helpers.configProbeBinDirs("E:/custom/bin", "D:/new_msys64"), ["E:/custom/bin"], "显式 Bin 目录优先于推导");
+  assert.deepEqual(helpers.configProbeBinDirs("", ""), [], "未填根也未填 Bin 时交给后端默认搜索");
+  assert.ok(
+    client.includes("const dirs = config !== null && Array.isArray(config.binDirs) ? config.binDirs : [];"),
+    "面板回填原始显式 binDirs，不能把推导结果写进输入框",
+  );
+  assert.ok(client.includes("setBinDirsText((text) => binDirsTextAfterRootChange(nextRoot, msys64, text));"), "改 MSYS2 根时只在安全场景清空 Bin 文本框");
+  assert.ok(client.includes("const probeBinDirs = configProbeBinDirs(binDirsText, msys64);"), "探测请求使用当前表单路径");
+  assert.ok(client.includes('"Bin 目录（每行一条；留空由 MSYS2 根推导）"') && !client.includes("附加 Bin 目录"), "标签说明留空推导，不再暗示会追加自定义目录");
+  assert.ok(client.includes('className: "d32-config-bin-hint"') && client.includes('"aria-describedby": "dsh-stm32-bindirs-hint"'), "自动推导提示与输入框关联");
+});

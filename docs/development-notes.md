@@ -2,6 +2,15 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布；以下记录保留当时写作口径。
 
+## 2026-12-22：工具链配置面板回填、联动与探测修复（S508）
+
+- 现象与取证：用户截图显示「MSYS2 根 = `D:/app/msys64`」而同页显式「Bin 目录 = `C:/msys64/ucrt64/bin`」。经浏览器桥刷新新 bundle 后确认节点值一致；只读查盘发现 `D:/app/msys64` 已不存在，`C:/msys64/ucrt64/bin` 存在且 `arm-none-eabi-gcc`/`cmake`/`ninja` 等 PATH 也指向它。`C:/Users/Admin/.dsh-stm32/config.json`（旧版路径，当时仍是 `msys64=D:/app/msys64`、`binDirs=["C:/msys64/ucrt64/bin"]`、`updatedAt=2026-11-18T12:11:25.712Z`）确为手改遗留；面板把它当合法配置原样显示，未暴露覆盖关系。
+- 根因不是后端推导错，而是 UI 把推导结果写回了：`client/src/01-core.js` 的 `applySnapshot` 原来用派生 `snapshot.binDirs` 回填文本框；当原配置 `binDirs=[]` 时只要保存一次（例如改 `msys64`）就会把 `<根>/ucrt64/bin` 写进显式 `binDirs`，之后改根它不再跟随；旧配置的显式值与当前根不一致时也无提示。另有两个相邻问题：输入框叫「附加」但语义是覆盖（显式非空时不派生），文案误导；`runProbe` 只发输入框（留空不发）与 CubeMX 根，未保存的 MSYS2 根修改不会被探测使用，后端 `probeTools` 会读旧配置。
+- 修改（只动客户端与测试，不改后端 `binDirsFromConfig` 的显式优先语义）：① `applySnapshot` 改从原始 `config.binDirs` 回填，空保持空；② 新增纯辅助 `normalizeToolchainPath`/`msysUcrtBinDir`/`sameConfigDirs`/`binDirsTextAfterRootChange`/`configProbeBinDirs`；③ 改 MSYS2 根时只有 Bin 文本等于旧根或新根的 `<根>/ucrt64/bin`（忽略大小写、斜杠与尾斜杠）才清空，继续自动推导；含自定义目录时原样保留；④ MSYS2 根输入 `onChange` 调用联动；⑤ Bin 标签改为「Bin 目录（每行一条；留空由 MSYS2 根推导）」，动态 placeholder 与 `aria-describedby` 提示区分「留空自动推导」「显式与推导一致」「显式覆盖（警告色）」；⑥ `runProbe` 用当前表单 `configProbeBinDirs(binDirsText, msys64)`，留空时把当前根的推导值发给 `POST probe`，不必先保存。
+- 真实浏览器验收（`http://127.0.0.1:8801/index.html?real=1` 桥到当前 DSH 5809，构建后同步 `.dsh-stm32/harness/client.js`）：旧配置加载后提示「显式目录会覆盖 MSYS2 根推导…当前根的推导目录 D:/app/msys64/ucrt64/bin 不参与搜索」；在 MSYS2 根字段输入 `C:/msys64` 后，Bin 文本框自动清空，提示「留空：将使用 C:/msys64/ucrt64/bin（随 MSYS2 根自动更新）」。点击「探测工具链」，拦截到的请求体为 `{"binDirs":["C:/msys64/ucrt64/bin"],"cubeMxRoot":"D:/app/STMicroelectronics/STM32Cube/STM32CubeMX"}`，结果 11/12 项可用。点「保存配置」后页面回显已保存，回读 API：`snapshot.config.msys64=C:/msys64`、`snapshot.config.binDirs=[]`、有效 `snapshot.binDirs=["C:/msys64/ucrt64/bin"]`、`packages` 保留；强制刷新页面再次读取仍为根 C、Bin 空白与自动推导提示。真实配置在操作前已备份到 `demo/_scratch/config-before-ui-fix-2026-12-22.json`；验证后当前生效配置保留为更正后的 C 盘根 + 空 binDirs。
+- 测试：`test/client-debug-units.test.mjs` 新增 S508，直接执行上述纯辅助函数 7 组断言，并静态钉住原始回填、根联动、探测入参、标签与 aria 关联；`test/web-api-units.test.mjs` 增加原始 `snapshot.config.binDirs=[]` 与派生 `snapshot.binDirs` 的契约。`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**（client 202 pass、web-api 60 pass）；`npm run test:size` **2720.3 KB / 10149.7 KB / 394 文件**（上限 3906.3 KB，护栏通过）；`npm run test:pack` 通过。
+- 教训：只把「生效值」展示在表单里，就等于下一次保存时替用户改配置；「留空自动推导」必须让空值在加载→编辑→保存全链路里保持为空，展示占位而非值。
+
 ## 2026-12-22：ESP32 板载 BLE 通知与 Wi-Fi TCP 真机补测
 
 - 背景：用户加强供电后要求再试 ESP32 蓝牙与 Wi-Fi。板卡仍是经典 ESP32-D0WDQ6 rev v1.1 / 4 MB Flash；CH340 从昨天的 COM6 重枚举为 COM5（官方启动日志正常，电源加强前射频失败更像供电问题）。两个示例都在 `demo/_scratch`（`esp32-ble-demo`、`esp32-wifi-demo`），不改产品源码或正式工具。
