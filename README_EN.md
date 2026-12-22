@@ -296,11 +296,11 @@ Non-STM32 parts are fetched once and cached:
 
 ## Debug console (panel)
 
-The in-session debug console is laid out like an editor: a title bar on top (demo1 / demo2 are placeholder tabs, the project picker sits on the right), an activity column on the left edge offers Files / Status / Channels / Debug / Canvas, the middle shows the active view (file tabs and code can be edited right away; Ctrl+S saves and a backup is taken first), a status strip closes the page, and the session pane slides in from the right edge. Side bar and session pane widths are draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, current build and flash, and whether work can proceed (session, probe, serial).
+The in-session debug console is laid out like an editor: a title bar on top (the reserved demo1 / demo2 placeholder tabs are currently hidden; see development note S509 to restore them; the project picker sits on the right), an activity column on the left edge offers Files / Status / Channels / Debug / Canvas, the middle shows the active view (file tabs and code can be edited right away; Ctrl+S saves and a backup is taken first), a status strip closes the page, and the session pane slides in from the right edge. Side bar and session pane widths are draggable and remembered on this machine. It shows only what a person standing next to the board needs: project files, live output, current build and flash, and whether work can proceed (session, probe, serial).
 
 | Area | Content | Actions |
 | --- | --- | --- |
-| Title bar (top) | `[ 调试台 ]`, placeholder tabs demo1 / demo2, project picker | Click a tab (empty for now), switch projects |
+| Title bar (top) | `[ 调试台 ]`, project picker; reserved demo1 / demo2 tabs are currently hidden (see development note S509 to restore) | Switch projects |
 | Activity column | Files / Status / Channels / Debug / Canvas: project text, connection and probe status, serial / RTT / Bluetooth / WiFi waveform and send workbench, build/debug/flash, and the flow/dashboard canvas | Click to switch; drag out or collapse the session pane on the right edge |
 | Files (side bar) | Readable text inside the project (sources, .ioc, CMake, linker scripts, docs), grouped by directory | Click a file to open it; drag to resize |
 | Code (middle pane) | File tabs plus an editor built on CodeMirror 6 (C/C++ highlighting, line numbers, active line, bracket matching), restricted to the project | Type immediately, Ctrl+S saves, Ctrl+Z undoes, Ctrl+F finds, Tab indents; unsaved tabs and the breadcrumb show ● |

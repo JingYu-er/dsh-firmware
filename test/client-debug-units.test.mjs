@@ -44,7 +44,9 @@ test("工作台是三栏：左文件树、中代码区、右会话栏（S229 →
   // S230：照 VSCode 补的几件——可拖宽、顶部占位页签、底部面板、状态条。
   assert.ok(source.includes("function WbResizer("), "栏宽要能鼠标拖拽");
   assert.ok(source.includes("function useWbLayout("), "栏宽要记住，不能每次重开都回默认");
-  assert.ok(source.includes('"demo1"') && source.includes('"demo2"'), "顶部先留两个占位页签");
+  assert.ok(source.includes('"demo1"') && source.includes('"demo2"'), "顶部两个占位页签的定义仍保留，不能删除");
+  assert.ok(source.includes("const SHOW_RESERVED_WORKBENCH_TABS = false;"), "S509：预留的 demo1/demo2 当前隐藏，开关可恢复");
+  assert.ok(source.includes("SHOW_RESERVED_WORKBENCH_TABS\n          ? e("), "S509：TitleBar 必须实际按开关决定是否渲染预留页签");
   assert.ok(source.includes("function BottomDock("), "串口/RTT/监视收进底部面板");
   assert.ok(source.includes("function StatusStrip("), "状态改成底部一条，不再占页面顶部");
   assert.ok(source.includes("function EditorTabs("), "打开的代码要像编辑器一样有页签");

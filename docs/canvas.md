@@ -103,5 +103,5 @@ Agent 用语义声明配置画布，不手写坐标或完整流程 JSON：
 - `test/subflow-units.test.mjs` **S481**、`test/subflow-advanced-units.test.mjs` **S482**：定义/动态端口/参数绑定/实例隔离、选区封装与编辑器；多层嵌套、递归/深度/预算校验、接口/参数管理、模块库导入导出。
 - `test/client-debug-units.test.mjs`：画布入口、流程求值、曲线/图表、监视表隐藏列、普通滚轮与样式回归等界面断言（含 S483–S488 等）；子流程前端断言在 S481 / S482。
 - `test/monitor-*units.test.mjs`：采样状态机、触发、重连、写变量、旧记录库与只读访问；`test/esp32-monitor-units.test.mjs`：ESP-IDF 符号/后端选择、独立 GDB 会话、快照读取与恢复、写后读回、调试台互斥；`test/project-conf-units.test.mjs`：工程清单身份、原子写入、改名与旧索引处理。
-- `node test/run-units.mjs`：全量 **130 个套件、1709 项通过，0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`node scripts/pack-size.mjs` 通过（2720.3 KB / 上限 3906.3 KB，解包 10149.7 KB / 394 文件）。
+- `node test/run-units.mjs`：全量 **130 个套件、1709 项通过，0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`node scripts/pack-size.mjs` 通过（2721.0 KB / 上限 3906.3 KB，解包 10151.2 KB / 394 文件）。
 - 真实硬件回归（ST-Link + STM32F103C8T6）：RTT 实时数据、暂停/继续、清空、自动排版与曲线交互；真实 demo ELF 验证 Agent 工具及其 undo。ESP32 侧（经典 ESP32 + 外部 J-Link V9 + OpenOCD/GDB，S507 经浏览器桥真实页面）验证了变量列表、连续采样、暂停/继续、清空、监视表、数值显示、实时曲线、CSV 导出、写入 1234 后读回并恢复 0、停止释放探针与调试台互斥；这张经典板之外的 target、板载无线数据通道仍不在该轮实机验收范围内。测试结束应停止采样并确认无残留 `openocd` 进程。

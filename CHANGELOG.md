@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 界面
+
+- **暂时隐藏顶部 demo1 / demo2 预留页签（S509）**：按用户 2026-12-22 要求先隐藏这两个占位按钮，但保留代码并于开发笔记 S509 备案。`client/src/01-core.js` 新增 `const SHOW_RESERVED_WORKBENCH_TABS = false;`，`TitleBar` 用该开关决定是否渲染原有 `["demo1", "demo2"]` 占位节点；隐藏时留同宽 spacer 保持右侧工程选择位置不变。之后用户说「把隐藏的 demo1 demo2 按钮还原」时，把常量改为 `true`、`npm run build` 并刷新/重载插件即可，原始名称、样式和提示均在源码中。真实浏览器验证顶栏只剩 `[ 调试台 ]` 与工程选择，`document.body.innerText` 不含 demo1/demo2；README / README_EN 同步说明。`npm run build` / `npm run typecheck` 通过，`npm test` 130 套件 / 1709 项通过，`test:size` 2721.0 KB / 10151.2 KB / 394 文件，`test:pack` 通过。
+
 ### 修复
 
 - **工具链配置面板把推导的 Bin 目录写死，且探测忽略未保存的 MSYS2 根**：配置里 `binDirs` 留空时，面板原先用后端解析后的 `snapshot.binDirs` 回填输入框，于是保存会把推导路径写成显式覆盖；之后再改 MSYS2 根，Bin 目录仍指向旧根。真机复现中旧配置为 `msys64=D:/app/msys64` + 显式 `binDirs=C:/msys64/ucrt64/bin`（前者已不存在，工具实际在 C 盘），面板没有提示覆盖关系；「探测工具链」又只发送输入框与本机 CubeMX 根，未保存的 MSYS2 根修改不参与探测。现在面板只回填原始 `config.binDirs`（留空继续自动推导），改 MSYS2 根时仅在 Bin 文本等于旧根或新根的 `<根>/ucrt64/bin` 推导结果时清空它，自定义目录原样保留；标签改为「Bin 目录（每行一条；留空由 MSYS2 根推导）」，下面随输入显示自动推导值或显式覆盖说明；探测请求按当前表单值生成 Bin 目录，未保存的根也能立即探测。真实浏览器中把 MSYS2 根改为 `C:/msys64` 后输入框自动清空、提示 `留空：将使用 C:/msys64/ucrt64/bin`，探测 11/12 项可用，保存回读 `config.binDirs=[]` 且有效目录为 `C:/msys64/ucrt64/bin`，刷新仍保持；原配置备份在 `_scratch/config-before-ui-fix-2026-12-22.json`。新增 S508 客户端回归，`npm run build` / `npm run typecheck` 通过，`npm test` **130 套件 / 1709 项通过 / 0 失败**，`test:size` **2720.3 KB / 10149.7 KB / 394 文件**、`test:pack` 通过。后端配置读写语义不变：仅修正客户端回填、联动、提示及探测入参，`binDirsFromConfig` 仍为显式优先。
