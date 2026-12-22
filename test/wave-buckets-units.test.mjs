@@ -13,38 +13,50 @@ import {
 import { readWaveRange } from "../lib/engine/wave/range.js";
 
 test("每个来源一份桶：切走不清空，切回来数据与行都还在（S357）", () => {
-  resetWave("serial");
-  resetWave("rtt");
+  /* 十行在同一毫秒到达是合法输入；锁住时钟才能稳定覆盖 CI 上偶发的 dt=0 分支。 */
+  const realNow = Date.now;
+  Date.now = () => 1_700_000_000_000;
+  try {
+    resetWave("serial");
+    resetWave("rtt");
 
-  for (let index = 0; index < 10; index += 1) {
-    pushWaveText("1.00,0.50,-0.50\n", "serial");
+    for (let index = 0; index < 10; index += 1) {
+      pushWaveText("1.00,0.50,-0.50\n", "serial");
+    }
+    pushWaveText("RAW 7\n", "rtt");
+
+    const serialRows = waveSnapshotSince(0, 1000, "serial");
+    const rttRows = waveSnapshotSince(0, 1000, "rtt");
+    assert.ok(serialRows.series.length >= 9, "串口桶要有帧");
+    assert.equal(serialRows.dt, 0, "十帧都落在同一毫秒时快照的 dt 应为 0");
+    assert.equal(rttRows.series.length, 0, "RTT 桶不能串到串口帧");
+
+    const serialLines = waveLines(0, "serial").lines;
+    const rttLines = waveLines(0, "rtt").lines;
+    assert.ok(serialLines.includes("1.00,0.50,-0.50"), "串口行在自己的桶里");
+    assert.ok(rttLines.includes("RAW 7"), "RTT 行在自己的桶里");
+    assert.ok(!serialLines.includes("RAW 7"), "两个桶的行不互相污染");
+
+    const status = waveStatus("serial");
+    assert.ok(status.buckets.serial.frames >= 9, "状态里能分别看到两个桶");
+    assert.equal(status.buckets.rtt.frames, 0);
+
+    setActiveSource("rtt");
+    assert.equal(waveStatus().source, "rtt", "setSource 要真的切换当前来源");
+    const serialRange = readWaveRange({ source: "serial", stats: true });
+    assert.equal(serialRange.rawPoints, 10, "activeSource 是 rtt 时，显式 source=serial 仍要拿到串口全部帧");
+    assert.equal(serialRange.channels[0].points.length, 10, "同毫秒十帧不能塌成最后只有一个点");
+    assert.equal(serialRange.channels[0].stats.max, 1, "串口 CH1 取自串口桶");
+    assert.equal(readWaveRange({ stats: true }).rawPoints, 0, "不传 source 仍跟随 activeSource（rtt 无帧）");
+
+    setActiveSource("serial");
+    assert.ok(waveSnapshotSince(0, 1000).series.length >= 9, "切回串口来源仍拿到原来的帧");
+  } finally {
+    Date.now = realNow;
+    setActiveSource("serial");
+    resetWave("serial");
+    resetWave("rtt");
   }
-  pushWaveText("RAW 7\n", "rtt");
-
-  const serialRows = waveSnapshotSince(0, 1000, "serial");
-  const rttRows = waveSnapshotSince(0, 1000, "rtt");
-  assert.ok(serialRows.series.length >= 9, "串口桶要有帧");
-  assert.equal(rttRows.series.length, 0, "RTT 桶不能串到串口帧");
-
-  const serialLines = waveLines(0, "serial").lines;
-  const rttLines = waveLines(0, "rtt").lines;
-  assert.ok(serialLines.includes("1.00,0.50,-0.50"), "串口行在自己的桶里");
-  assert.ok(rttLines.includes("RAW 7"), "RTT 行在自己的桶里");
-  assert.ok(!serialLines.includes("RAW 7"), "两个桶的行不互相污染");
-
-  const status = waveStatus("serial");
-  assert.ok(status.buckets.serial.frames >= 9, "状态里能分别看到两个桶");
-  assert.equal(status.buckets.rtt.frames, 0);
-
-  setActiveSource("rtt");
-  assert.equal(waveStatus().source, "rtt", "setSource 要真的切换当前来源");
-  const serialRange = readWaveRange({ source: "serial", stats: true });
-  assert.ok(serialRange.rawPoints >= 9, "activeSource 是 rtt 时，显式 source=serial 仍要拿到串口帧");
-  assert.equal(serialRange.channels[0].stats.max, 1, "串口 CH1 取自串口桶");
-  assert.equal(readWaveRange({ stats: true }).rawPoints, 0, "不传 source 仍跟随 activeSource（rtt 无帧）");
-
-  setActiveSource("serial");
-  assert.ok(waveSnapshotSince(0, 1000).series.length >= 9, "切回串口来源仍拿到原来的帧");
 });
 
 test("清空波形只丢已解析帧，不把读取偏移打回 0 重放历史（clear 后不复活）", () => {

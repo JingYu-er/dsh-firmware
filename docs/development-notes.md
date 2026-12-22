@@ -2,6 +2,15 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；S513–S516、S518 随 **0.2.5**（2026-12-22）发布。以下记录保留当时写作口径。
 
+## 2026-12-22：同一毫秒多帧时区间取数塌成 1 点（S519）
+
+- 现象：GitHub Actions 的 `wave-buckets-units.test.mjs` 偶发 `pass=1 fail=1`，失败用例为 S357「每个来源一份桶：切走不清空，切回来数据与行都还在」，断言信息为「activeSource 是 rtt 时，显式 source=serial 仍要拿到串口帧」。本地单独运行及连续压力运行 80 次均通过，说明不是稳定的来源路由错误。
+- 复现：在导入 `lib` 前把 `Date.now` 固定为同一毫秒，再按 S357 的测试步骤向 `serial` 桶无延时 `pushWaveText` 十次。`waveSnapshotSince(0, 1000, "serial")` 仍能看到十帧，`snapshot.dt` 为 0；`readWaveRange({ source: "serial", stats: true })` 却返回 `rawPoints: 1, points: 3`，与 CI 断言完全一致。测试循环是否跨过一毫秒取决于机器速度，所以旧用例只能偶发暴露。
+- 根因：环形缓冲允许同毫秒帧，`snapshot.dt` 是首尾时间差平均，十帧同刻时为 0。`readWaveRange` 用 `(from - bufferFrom) / Math.max(dt, 1e-9)` 反推起止索引，整窗被算成 `0..0`，丢掉了其余 9 帧。不是 `activeSource` 覆盖了显式 `source`，也不是桶被串改；`waveSnapshotSince` 与 `waveStatus` 的串口桶数据其实完整。
+- 修复（`src/engine/wave/range.ts`）：`dt===0` 时不再用极小步长除，窗口内所有帧共享同一时刻，起止索引直接用 `0..total-1`，后续仍由 `maxPoints` / `maxTotalPoints` 与峰值保真抽稀控制返回量；`dt>0` 时沿用原窗口索引算法与夹紧提示。
+- 回归（`test/wave-buckets-units.test.mjs`）：S357 用 `try/finally` 冻结并恢复 `Date.now`，十次串口推送与一次 RTT 推送落在同毫秒，除原有断言外明确要求 `serialRows.dt===0`、`serialRange.rawPoints===10` 和 `channels[0].points.length===10`；清理还把 activeSource 恢复为 serial。没有新增顶层用例，套件数仍为 131。
+- 验证：确定性冻结时钟可让修复前 `lib` 稳定报 `rawPoints=1`，修复后同一脚本得 10；`node --test test/wave-buckets-units.test.mjs` 2 项通过，邻近 wave suites 57 项通过；全量 `npm test` **131 套件 / 1728 项通过 / 0 失败**，`npm run build`、`npm run typecheck` 通过；`test:size` **2732.6 KB / 10194.7 KB / 394 个文件**（护栏通过），`test:pack` 通过。属于未发布的 CI 修复，不升版本号也不移动 `v0.2.5` tag。
+
 ## 2026-12-22：通道源尚未检测出通道时被下游未接线拦住（S518）
 
 - 现象：用户用 C031 采集板工程 `D:\JingYu\Desktop\插件测试\采集板\firmware` 的画布：串口节点已设 COM6、2,000,000、8N1、文本 CSV，并打开串口；多曲线尚未接线，点「运行流程」只报「多曲线「多曲线」至少需要连接 1 个输入」。串口节点又没有输出口可接。
