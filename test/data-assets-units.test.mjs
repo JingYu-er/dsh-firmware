@@ -2,7 +2,7 @@
 // 生产默认不使用仓库 assets 夹具；DSH_STM32_ASSETS 仍可供其他离线历史单测显式使用。
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,16 @@ test("生产默认只认本机 upstream 缓存，不偷读仓库 assets；显式
     assert.equal(usesLegacyAssetOverride(legacy), true);
     assert.equal(loadDeviceFacts(legacy).ok, true);
   } finally { rmSync(cache, { recursive: true, force: true }); }
+});
+
+test("旧 DSH_STM32_ASSETS 夹具不要求 cache 目录存在（干净 runner 上不抛 ENOENT）", async () => {
+  const root = join(tmpdir(), "dsh-no-cache-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+  const env = { DSH_STM32_ASSETS: join(REPO, "test", "fixtures", "upstream-derived"), DSH_STM32_CACHE: root };
+  assert.equal(existsSync(root), false);
+  const result = await ensureDeviceFactsFor("STM32F103C8T6", { env });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.cacheHit, true);
+  assert.equal(existsSync(root), false, "走旧夹具不应顺手创建/依赖 cache 目录");
 });
 
 test("纯派生：MCU XML 展开容量档，官方 CMSIS 文件清单决定启动/设备头；不猜未支持档", () => {

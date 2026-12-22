@@ -340,8 +340,9 @@ export async function ensureDeviceFactsFor(familyOrPart: string, request: DataAs
     return { ok: false, path: "", cacheHit: false, bytes: 0, url: "", error: "unknown-family", attempts: [], message: "认不出要准备哪个系列的设备事实：" + familyOrPart };
   }
   if (usesLegacyAssetOverride(env)) {
-    const legacyPath = path.join(path.dirname(fs.realpathSync(dataAssetCacheRoot(env))), "..", "unused");
-    return { ok: true, path: legacyPath, cacheHit: true, bytes: 0, url: "", error: "", attempts: [], message: "使用 DSH_STM32_ASSETS 离线夹具，不联网。" };
+    // 历史夹具直接读取，不需要也不应要求真实 cache 目录已存在（CI 新账户上 %LOCALAPPDATA% 下的
+    // dsh-stm32 目录可能还没有创建；以前这里对不存在目录 realpathSync 会抛 ENOENT）。
+    return { ok: true, path: "", cacheHit: true, bytes: 0, url: "", error: "", attempts: [], message: "使用 DSH_STM32_ASSETS 离线夹具，不联网。" };
   }
   const file = dataAssetCachePath(rel, env);
   const cached = cachedEntry(rel, env);
