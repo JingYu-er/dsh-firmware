@@ -1,12 +1,18 @@
 # 更新日志
 
-## 未发布
+## 0.2.4 — 2026-12-22
+
+本版是基于 0.2.3 的维护版：补齐浅色主题下的调试台与设置页显示，修复侧栏、通道图与设置节仍沿用暗色的问题；不改变后台数据、工具或协议，无破坏性变更。
 
 ### 修复
 
-- **设置页在浅色模式下整块仍是深色底**：`settings.section` 里的 `Stm32Section` 虽然根节点带 `.d32-page`，但它是独立挂载点，没有调用 `useHostScheme()`，也没有挂 `data-scheme`，因此始终回落到 `.d32-page` 的深色令牌；`styles.root.color: "inherit"` 又覆盖了主题文字色。现在设置节读取宿主主题并给根节点挂 `data-scheme`，根文字改用 `var(--d32-text)`，卡片边框、输入框、提示文字、按钮与调试设置块都随 D32 浅/深令牌切换。真实浏览器对照装置（`real=1`，连当前 DSH 11654）以白底宿主实测：`data-scheme="light"`，设置节背景 `rgb(255,255,255)`、文字 `rgb(59,59,59)`、输入框文字 `rgb(59,59,59)` / 边框 `rgb(229,229,229)`、保存按钮 `rgb(59,59,59)` 底白字、卡片边框 `rgb(229,229,229)`；切回深色后背景 `rgb(31,31,31)`、文字 `rgb(204,204,204)` 保持原样。`test/client-debug-units.test.mjs` 的 S256 主题测试追加 S512 断言（设置节调用 `useHostScheme`、根节点挂 `data-scheme`、文字走主题令牌）；`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.2 KB / 10172.6 KB / 394 文件**，`test:pack` 通过。不升版本、不改 tag。
+- **设置页在浅色模式下整块仍是深色底**：`settings.section` 里的 `Stm32Section` 虽然根节点带 `.d32-page`，但它是独立挂载点，没有调用 `useHostScheme()`，也没有挂 `data-scheme`，因此始终回落到 `.d32-page` 的深色令牌；`styles.root.color: "inherit"` 又覆盖了主题文字色。现在设置节读取宿主主题并给根节点挂 `data-scheme`，根文字改用 `var(--d32-text)`，卡片边框、输入框、提示文字、按钮与调试设置块都随 D32 浅/深令牌切换。真实浏览器对照装置（`real=1`，连当前 DSH 11654）以白底宿主实测：`data-scheme="light"`，设置节背景 `rgb(255,255,255)`、文字 `rgb(59,59,59)`、输入框文字 `rgb(59,59,59)` / 边框 `rgb(229,229,229)`、保存按钮 `rgb(59,59,59)` 底白字、卡片边框 `rgb(229,229,229)`；切回深色后背景 `rgb(31,31,31)`、文字 `rgb(204,204,204)` 保持原样。`test/client-debug-units.test.mjs` 的 S256 主题测试追加 S512 断言（设置节调用 `useHostScheme`、根节点挂 `data-scheme`、文字走主题令牌）；`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.2 KB / 10172.6 KB / 394 文件**，`test:pack` 通过。
 - **调试台侧栏在浅色模式下仍是深色**：`useHostScheme` 能正确读出宿主浅色并给页面挂 `data-scheme="light"`，但旧的“VS Code 侧栏/调试面板”样式沿用了 `--vscode-*` 变量和暗色字面兜底（如 `--vscode-sideBar-background: #252526`、`--vscode-sideBar-foreground: #cccccc`）；DSH 宿主不提供这些 VS Code 变量，于是浅色页面里的侧栏、输入框、树行和外设树仍固定在暗色。现在给浅色 `.d32-sidebar` 子树补齐到 D32 浅色令牌的变量桥接（背景 `--d32-panel`、文字 `--d32-text`、悬停/选中、输入框、按钮、链接、调试树等），深色模式与深色画布上的浮层保持原样；调试页悬浮工具条也改为浅色令牌。顺带修复活动条与文件树选中行原先把文字写死为 `#ffffff` 的问题，选中态改用 `var(--d32-text)`，避免浅底白字。真实浏览器验证（白底宿主、`data-scheme=light`）：侧栏背景 `rgb(248,248,248)`、文字 `rgb(59,59,59)`、选中行底色 `rgb(232,232,232)`、选中文字 `rgb(59,59,59)`、工具条背景 `rgb(248,248,248)`；切回深色后侧栏 `rgb(37,37,38)`、选中行 `rgb(4,57,94)` 保持原样。`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过**（含 S510 回归断言；首轮全量中 `wave-buckets-units` 一次与本次改动无关的时序偶发失败，单独重跑 2/2 通过、全量重跑通过）；`test:size` **2722.9 KB / 10159.2 KB / 394 文件**，`test:pack` 通过。
-- **通道图在浅色模式下仍是深色背景**：`WaveCanvas` 把背景、内置 canvas 的文字/网格及 uPlot 坐标轴、刻度、系列色写死为深色值，没有消费 `useHostScheme` 的浅色判断。现在按主题选浅/深两套调色板：浅色图背景 `#f8f8f8`、深色轴文字与高对比系列色，深色图保持原 `#0b0f14` 与亮色系列；波形图（uPlot）及兜底 canvas 的条形图、直方图、频域均覆盖，主题切换会重绘。通道色点以及图上的状态徽标、设置按钮、滑块轨、Y 位置条和设置菜单同步采用浅色样式。真实浏览器对照装置实测：浅色下波形图与频域图背景 `rgb(248,248,248)`、uPlot 轴 `#616161`、网格 `rgba(0,0,0,0.10)`，切回深色后背景 `rgb(11,15,20)`、轴 `rgba(255,255,255,0.55)`、网格 `rgba(255,255,255,0.075)`，系列色也恢复原值。`test/client-debug-units.test.mjs` 的 S322 测试补 S511 主题调色板回归断言；`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.1 KB / 10172.4 KB / 394 文件**，`test:pack` 通过。不升版本、不改 tag。
+- **通道图在浅色模式下仍是深色背景**：`WaveCanvas` 把背景、内置 canvas 的文字/网格及 uPlot 坐标轴、刻度、系列色写死为深色值，没有消费 `useHostScheme` 的浅色判断。现在按主题选浅/深两套调色板：浅色图背景 `#f8f8f8`、深色轴文字与高对比系列色，深色图保持原 `#0b0f14` 与亮色系列；波形图（uPlot）及兜底 canvas 的条形图、直方图、频域均覆盖，主题切换会重绘。通道色点以及图上的状态徽标、设置按钮、滑块轨、Y 位置条和设置菜单同步采用浅色样式。真实浏览器对照装置实测：浅色下波形图与频域图背景 `rgb(248,248,248)`、uPlot 轴 `#616161`、网格 `rgba(0,0,0,0.10)`，切回深色后背景 `rgb(11,15,20)`、轴 `rgba(255,255,255,0.55)`、网格 `rgba(255,255,255,0.075)`，系列色也恢复原值。`test/client-debug-units.test.mjs` 的 S322 测试补 S511 主题调色板回归断言；`npm run build` / `npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`test:size` **2725.1 KB / 10172.4 KB / 394 文件**，`test:pack` 通过。
+
+### 验证
+
+- `npm run build`、`npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过 / 0 失败**；`npm run test:size` **2725.4 KB / 10173.1 KB / 394 文件**（护栏通过）；`npm run test:pack` 通过；`npm pack --dry-run` 生成 `dsh-firmware-0.2.4.tgz`（394 个文件）。
 
 ## 0.2.3 — 2026-12-22
 
