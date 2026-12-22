@@ -2,6 +2,14 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）发布，其后记录随 **0.2.3**（2026-12-22）发布；以下记录保留当时写作口径。
 
+## 2026-12-22：浅色模式下调试台侧栏仍是暗色（S510）
+
+- 现象与复现：用户截图里 DSH 为浅色，但调试台左侧文件树仍是深底浅字。用当前 DSH 14161 起 bridge 8801 并在真实页面把宿主 body 背景置白，`useHostScheme` 确实给 `.d32-page` 挂了 `data-scheme="light"`，页面底色变 `rgb(255,255,255)`，但 `.d32-sidebar` 仍是 `rgb(37,37,38)`、文字 `rgb(204,204,204)`。根因不在主题探测器，而在旧调试台 CSS：它假定宿主像 VS Code 一样提供 `--vscode-*` 变量并带暗色字面兜底（`--vscode-sideBar-background: #252526`、`--vscode-sideBar-foreground: #cccccc` 等）；DSH 不是 VS Code，`--vscode-sideBar-background` 为空，于是浅色时侧栏子树的背景、文字、输入、树行、调试面板仍固定暗色。另有活动条选中项 `.d32-activity button[data-on="1"]` 和文件树选中行 `.d32-file[data-on="1"]` 把文字写死 `#ffffff`，浅色选中底上会看不清。
+- 修改（仅 `client/src/01-core.js` 与测试；未改数据逻辑）：在 `DEBUG_CSS` 的浅色令牌后新增 `.d32-page[data-scheme="light"] .d32-sidebar { ... }`，把侧栏子树内沿用的 `--vscode-*` 变量映射到 D32 浅色令牌（如 sideBar-background→`--d32-panel`、sideBar/foreground→`--d32-text`、input background→`--d32-raise`、hover→`--d32-hover`、active selection→`--d32-sel`、accent→`--d32-accent`）；作用域只到 `.d32-sidebar`，不碰深色及深色波形画布上的浮层（wave gear menu 仍深底）。加 `.d32-page[data-scheme="light"] .d32-debug-toolbar` 浅色背景/边框（原悬停工具条用的是 `--vscode-editorWidget-background` 暗兜底）。活动条选中态和文件树选中行颜色改为 `var(--d32-text)`。未动 `.d32-wave { background:#0b0f14 }` 等有意深色的图表区域。
+- 回归测试：在 `test/client-debug-units.test.mjs` 的 S256 主题测试末尾追加 S510 源码断言（浅色侧栏 background/foreground/input 三个映射、活动条与文件行用 `var(--d32-text)`、禁止重新出现白字选中态、浅色 toolbar 走 D32 令牌）。`npm run build`、`npm run typecheck` 通过；`npm test` **130 套件 / 1709 项通过**（首轮全量中 `wave-buckets-units` 一次 1 秒窗口内的时序偶发失败，与该 CSS 改动无关；单跑 2/2 通过，全量重跑 1709/0）；`test:size` **2722.9 KB / 10159.2 KB / 394 文件**，`test:pack` 通过。
+- 真实浏览器验收（同步新 `client/client.js` 到 `.dsh-stm32/harness/client.js`，无临时注入样式）：宿主浅色 → `.d32-page[data-scheme="light"]`；侧栏 `rgb(248,248,248)`/文字 `rgb(59,59,59)`，边框 `rgb(229,229,229)`，活动选中文字 `rgb(59,59,59)`，文件树选中行 `rgb(232,232,232)`/文字 `rgb(59,59,59)`，调试工具条 `rgb(248,248,248)`/边框 `rgb(206,206,206)`；切回深色 → 侧栏 `rgb(37,37,38)`/文字 `rgb(204,204,204)`，选中行 `rgb(4,57,94)`。截图：`demo/_scratch/light-file-tree-after.png`、`demo/_scratch/light-debug-after.png`，修复前 `demo/_scratch/light-debug-before.png`。已停 bridge 临时进程，DSH 14161 仍正常。
+- 用户明确要求（2026-12-22）：「先不用升级版本，也不用改tag」：因此 package.json / lock 仍为 **0.2.3**，不新增版本号、不移动 v0.2.2 / v0.2.3 标签（npm 上 0.2.3 已发布，gitHead `8977c21`）；本修复只进 `## 未发布` 的 CHANGELOG，提交到 main。
+
 ## 2026-12-22：暂时隐藏顶部 demo1 / demo2 预留页签（S509）
 
 - 用户要求（2026-12-22）：「先隐藏掉这两个按钮吧，但记录在案，之后我说把隐藏的demo1demo2按钮还原，你要能想起来」。这两个是工作台顶栏的预留页签，不是现有功能。

@@ -1026,6 +1026,15 @@
   /* 外观令牌：VS Code 2026 的 Dark Modern / Light Modern（S262） */
   ".d32-page { --d32-bg: #1f1f1f; --d32-panel: #181818; --d32-raise: #2b2b2b; --d32-line: #2b2b2b; --d32-line-2: #3c3c3c; --d32-text: #cccccc; --d32-text-2: #9d9d9d; --d32-text-3: #868686; --d32-accent: #0078d4; --d32-sel: #04395e; --d32-hover: #2a2d2e; --d32-ok: #89d185; --d32-warn: #cca700; --d32-err: #f85149; --d32-r: 2px; --d32-font: \"Segoe UI\", system-ui, sans-serif; --d32-mono: Consolas, \"Courier New\", monospace; --d32-syn-comment: #6a9955; --d32-syn-keyword: #c586c0; --d32-syn-type: #4ec9b0; --d32-syn-function: #dcdcaa; --d32-syn-variable: #9cdcfe; --d32-syn-constant: #4fc1ff; --d32-syn-string: #ce9178; --d32-syn-number: #b5cea8; --d32-syn-preproc: #d7ba7d; --d32-syn-operator: #d4d4d4; }",
   ".d32-page[data-scheme=\"light\"] { --d32-bg: #ffffff; --d32-panel: #f8f8f8; --d32-raise: #e5e5e5; --d32-line: #e5e5e5; --d32-line-2: #cecece; --d32-text: #3b3b3b; --d32-text-2: #616161; --d32-text-3: #717171; --d32-accent: #005fb8; --d32-sel: #e8e8e8; --d32-hover: #f2f2f2; --d32-ok: #008000; --d32-warn: #8a6d00; --d32-err: #cd3131; --d32-syn-comment: #008000; --d32-syn-keyword: #0000ff; --d32-syn-type: #267f99; --d32-syn-function: #795e26; --d32-syn-variable: #001080; --d32-syn-constant: #0070c1; --d32-syn-string: #a31515; --d32-syn-number: #098658; --d32-syn-preproc: #af00db; --d32-syn-operator: #3b3b3b; }",
+  /*
+   * DSH 宿主不提供 --vscode-* 主题变量（它是 DSH，不是 VS Code）。下面这些
+   * 旧调试台样式沿用 VS Code 变量与暗色字面兜底，浅色时侧栏会固定成 #252526。
+   * 只在 light 下把变量桥接到 D32 浅色令牌；定制在主面板/侧栏子树内，深色与
+   * 深色画布上的浮层（波形齿轮菜单等）都不受影响（S510）。
+   */
+  ".d32-page[data-scheme=\"light\"] .d32-sidebar { --vscode-foreground: var(--d32-text); --vscode-descriptionForeground: var(--d32-text-2); --vscode-toolbar-hoverBackground: var(--d32-hover); --vscode-input-background: var(--d32-raise); --vscode-focusBorder: var(--d32-accent); --vscode-sideBar-background: var(--d32-panel); --vscode-panel-border: var(--d32-line); --vscode-input-border: var(--d32-line-2); --vscode-input-foreground: var(--d32-text); --vscode-list-hoverBackground: var(--d32-hover); --vscode-list-activeSelectionBackground: var(--d32-sel); --vscode-list-activeSelectionForeground: var(--d32-text); --vscode-sideBarSectionHeader-foreground: var(--d32-text); --vscode-sideBar-foreground: var(--d32-text); --vscode-checkbox-background: var(--d32-accent); --vscode-textLink-foreground: var(--d32-accent); --vscode-button-border: var(--d32-line-2); --vscode-button-background: var(--d32-accent); --vscode-button-hoverBackground: var(--d32-accent); --vscode-button-foreground: #ffffff; --vscode-button-secondaryBackground: var(--d32-raise); --vscode-button-secondaryForeground: var(--d32-text); --vscode-button-secondaryHoverBackground: var(--d32-hover); --vscode-inputValidation-infoForeground: var(--d32-text); --vscode-inputValidation-infoBackground: var(--d32-panel); --vscode-inputValidation-infoBorder: var(--d32-line-2); --vscode-menu-background: var(--d32-panel); --vscode-menu-border: var(--d32-line-2); --vscode-menu-selectionBackground: var(--d32-sel); --vscode-menu-selectionForeground: var(--d32-text); --vscode-editorWidget-background: var(--d32-panel); --vscode-editorHoverWidget-background: var(--d32-raise); --vscode-editorHoverWidget-foreground: var(--d32-text); --vscode-editorHoverWidget-border: var(--d32-line-2); --vscode-editor-background: var(--d32-bg); }",
+  /* 调试工具条悬在编辑区上，也同样不再沿用暗色兜底（S510）。 */
+  ".d32-page[data-scheme=\"light\"] .d32-debug-toolbar { background: var(--d32-panel); border-color: var(--d32-line-2); box-shadow: 0 2px 8px rgba(0,0,0,.12); }",
   /* 壳 */
   ".d32-page { background: var(--d32-bg); color: var(--d32-text); font-family: var(--d32-font); font-size: 13px; line-height: 1.45; }",
   ".d32-page *, .d32-page *::before, .d32-page *::after { box-sizing: border-box; }",
@@ -1225,7 +1234,7 @@
   ".d32-activity { display: flex; flex-direction: column; align-items: stretch; border-right: 1px solid var(--d32-line); background: var(--d32-bg); padding: 2px 0 6px; }",
   ".d32-activity button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 54px; padding: 0 2px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--d32-text-3); font-family: var(--d32-font); cursor: pointer; }",
   ".d32-activity button span { font-family: var(--d32-font); font-size: 10.5px; line-height: 1.15; letter-spacing: 0; white-space: nowrap; }",
-  ".d32-activity button[data-on=\"1\"] { color: #ffffff; border-left-color: var(--d32-accent); background: transparent; }",
+  ".d32-activity button[data-on=\"1\"] { color: var(--d32-text); border-left-color: var(--d32-accent); background: transparent; }",
   ".d32-activity button:hover { color: var(--d32-text-2); }",
   ".d32-activity button[data-on=\"1\"]:hover { color: var(--d32-text); }",
   ".d32-activity .codicon { font-size: 24px; }",
@@ -1243,7 +1252,7 @@
   ".d32-file { font-size: 12px; padding: 3px 8px 3px 22px; }",
   ".d32-group { font-size: 12px; padding: 3px 8px; color: var(--d32-text); }",
   ".d32-file:hover, .d32-group:hover, .d32-tree-folder:hover { background: var(--d32-hover); color: var(--d32-text); transition: background 80ms ease; }",
-  ".d32-file[data-on=\"1\"] { background: var(--d32-sel); color: #ffffff; }",
+  ".d32-file[data-on=\"1\"] { background: var(--d32-sel); color: var(--d32-text); }",
   ".d32-file:focus-visible, .d32-tree-folder:focus-visible { outline: 1px solid var(--d32-accent); outline-offset: -1px; }",
   ".d32-file .codicon, .d32-group .codicon { font-size: 14px; flex: 0 0 auto; }",
   /* 编辑器页签 */

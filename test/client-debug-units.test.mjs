@@ -717,6 +717,15 @@ test("外观照 VS Code 2026 的 Dark/Light Modern：语义色、语法色、尺
   assert.equal(CLIENT.includes('icon("close")'), true, "页签关闭图标");
   assert.equal(CLIENT.includes('icon(open ? "chevron-down" : "chevron-right"'), true, "目录展开图标");
   assert.equal(CLIENT.includes('"data-scheme": scheme'), true, "页面挂 data-scheme");
+  // S510：DSH 宿主没有 --vscode-* 令牌，浅色侧栏不能再用暗色字面兜底；选中态也不该在浅底上用白字。
+  assert.equal(CLIENT.includes("--vscode-sideBar-background: var(--d32-panel);"), true, "浅色侧栏背景映射到 D32 panel");
+  assert.equal(CLIENT.includes("--vscode-sideBar-foreground: var(--d32-text);"), true, "浅色侧栏文字映射到 D32 text");
+  assert.equal(CLIENT.includes("--vscode-input-background: var(--d32-raise);"), true, "浅色侧栏输入控件映射到 D32 raise");
+  assert.equal(CLIENT.includes("color: var(--d32-text); border-left-color: var(--d32-accent); background: transparent;"), true, "活动条选中文字随主题反色");
+  assert.equal(CLIENT.includes("background: var(--d32-sel); color: var(--d32-text); }"), true, "文件树选中行随主题反色");
+  assert.equal(CLIENT.includes("color: #ffffff; border-left-color"), false, "活动条选中态不能再写死白字");
+  assert.equal(CLIENT.includes("background: var(--d32-sel); color: #ffffff; }"), false, "文件树选中态不能再写死白字");
+  assert.equal(CLIENT.includes(" .d32-debug-toolbar { background: var(--d32-panel); border-color: var(--d32-line-2); box-shadow: 0 2px 8px rgba(0,0,0,.12); }"), true, "浅色调试工具条也走 D32 令牌");
 });
 
 test("高亮用的标签名必须真的存在，写错一个就会把编辑器带崩（S257）", () => {
