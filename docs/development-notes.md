@@ -2,6 +2,13 @@
 
 > 版本说明：0.2.1 之后标注「未发布」的开发记录已随 **0.2.2**（2026-12-21）、**0.2.3**（2026-12-22）发布，S510–S512 的浅色模式修复随 **0.2.4**（2026-12-22）发布；S513–S516、S518 随 **0.2.5**（2026-12-22）发布。以下记录保留当时写作口径。
 
+## 2026-12-24：DSH 兼容上限声明放宽到 `<0.5.0`
+
+- 背景：用户反馈 DSH 已更新到 0.4.0，要求把插件的豁免版本提高到 0.5.0。仓库 `package.json` 的 `engines.dsh` 原本是 `>=0.2.3 <0.4.0-0 || >=0.3.0-rc.1 <0.4.0`，因此 0.4.0 正式版被版本检查拒绝。
+- 处理：`package.json` 的 `engines.dsh` 改为 `>=0.2.3 <0.5.0-0 || >=0.3.0-rc.1 <0.5.0`，与旧范围一样保留 0.2.3、0.3.0-rc.1 起的兼容边界，只抬高上限到 `<0.5.0`。插件自身版本仍为 0.2.5，`v0.2.5` tag 不变，也未发布新的 npm 版本。没有写 DSH profile 的 `compatibility.json` 临时版本豁免：DSH 文档要求优先修插件声明；当前 `plugin_manager.list_version_exemptions` 也显示运行时 `0.3.0-rc.4`、`exemptions: {}`，且 profile 里的 dsh-firmware 是 repo 的目录链接。
+- 验证与边界：当前会话 `cordis_inspect` 的 Runtime.getVersion 与安装目录 package.json 仍报告 `0.3.0-rc.4`，并非 0.4.0，因此这里只能验证 semver 声明不等同于在新运行时上实机验收。用 DSH 安装包里的 semver 在 `includePrerelease: true` 下核对：旧范围拒 0.4.0；新范围接受 0.2.3、0.3.0-rc.1/rc.4、0.3.0、0.4.0、0.4.9、0.5.0-rc.1，仍在 0.2.2 与 0.5.0 正式版拒绝。
+- 回归：`test/identity-units.test.mjs` 的包元数据用例断言 `pkg.engines.dsh` 精确等于新范围；`node --test test/identity-units.test.mjs` 3 项通过。随后全量 `npm test` **131 套件 / 1728 项通过 / 0 失败**；`npm run build`、`npm run typecheck`、`test:pack` 通过；`test:size` **2732.6 KB / 10194.7 KB / 394 个文件**（护栏通过）。不升插件版本，后续新版本发布前需在 DSH 0.4.0 上另做实际加载与核心功能验收。
+
 ## 2026-12-22：同一毫秒多帧时区间取数塌成 1 点（S519）
 
 - 现象：GitHub Actions 的 `wave-buckets-units.test.mjs` 偶发 `pass=1 fail=1`，失败用例为 S357「每个来源一份桶：切走不清空，切回来数据与行都还在」，断言信息为「activeSource 是 rtt 时，显式 source=serial 仍要拿到串口帧」。本地单独运行及连续压力运行 80 次均通过，说明不是稳定的来源路由错误。

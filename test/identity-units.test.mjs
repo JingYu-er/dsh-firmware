@@ -20,6 +20,11 @@ test("包元数据使用 dsh-firmware 0.2.x 与新的仓库地址", () => {
   assert.match(pkg.description, /STM32 完整支持/u);
   assert.match(pkg.description, /ESP32 实验性支持/u);
   assert.equal(pkg.author, "dsh-firmware contributors");
+  assert.equal(
+    pkg.engines.dsh,
+    ">=0.2.3 <0.5.0-0 || >=0.3.0-rc.1 <0.5.0",
+    "DSH 兼容上限声明为 0.5.0（不含 0.5.0 正式版）",
+  );
   for (const url of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) {
     assert.ok(url.includes("github.com/JingYu-er/dsh-firmware"), "元数据指向新仓库：" + url);
   }
